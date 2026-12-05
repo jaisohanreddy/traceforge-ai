@@ -1,3 +1,6 @@
+"use client";
+
+import { useState } from "react";
 import { LogLevelLabel } from "@/components/dashboard/SeverityBadge";
 import { formatUtcTime } from "@/lib/format";
 import type { Incident } from "@/types/incident";
@@ -11,31 +14,68 @@ export function evidenceAnchor(index: number): string {
  * visual) followed by the accessible chronological list it summarises.
  */
 export function IncidentTimeline({ incident }: { incident: Incident }) {
-  const entries = incident.timeline;
+  const [serviceFilter, setServiceFilter] = useState<string | null>(null);
+  const allEntries = incident.timeline;
+  const entries = serviceFilter ? allEntries.filter((entry) => entry.service === serviceFilter) : allEntries;
   const evidenceIndex = new Map(incident.evidence.map((item, index) => [item.id, index]));
-  const times = entries.map((entry) => (entry.timestamp ? Date.parse(entry.timestamp) : null)).filter((value): value is number => value !== null);
+  const times = allEntries.map((entry) => (entry.timestamp ? Date.parse(entry.timestamp) : null)).filter((value): value is number => value !== null);
   const start = times.length > 0 ? Math.min(...times) : null;
   const end = times.length > 0 ? Math.max(...times) : null;
   const span = start !== null && end !== null ? Math.max(end - start, 1) : 1;
 
-  const lanes = [...new Set(entries.map((entry) => entry.service))];
+  const lanes = [...new Set(allEntries.map((entry) => entry.service))];
 
   return (
     <div className="space-y-5">
+      {lanes.length > 1 && (
+        <div className="flex flex-wrap items-center gap-2" role="group" aria-label="Filter timeline by service">
+          {[null, ...lanes].map((lane) => {
+            const pressed = serviceFilter === lane;
+            return (
+              <button
+                key={lane ?? "__all"}
+                type="button"
+                aria-pressed={pressed}
+                onClick={() => setServiceFilter(lane)}
+                className={`rounded-full border px-3 py-1 font-mono text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                  pressed ? "border-accent bg-accent-soft text-fg" : "border-line text-fg-2 hover:border-line-strong hover:text-fg"
+                }`}
+              >
+                {lane ?? "All services"}
+              </button>
+            );
+          })}
+          <p className="text-xs text-fg-muted" aria-live="polite">
+            {serviceFilter
+              ? `Showing ${entries.length} of ${allEntries.length} timeline events for ${serviceFilter}.`
+              : `${allEntries.length} timeline events.`}
+          </p>
+        </div>
+      )}
+
       {incident.timed && start !== null && end !== null && (
         <figure aria-hidden="true" className="overflow-hidden rounded-xl border border-line bg-inset p-4">
           <div className="space-y-2.5">
             {lanes.map((lane) => (
-              <div key={lane} className="flex items-center gap-3">
+              <div
+                key={lane}
+                className={`flex items-center gap-3 transition-opacity ${serviceFilter && serviceFilter !== lane ? "opacity-35" : ""}`}
+              >
                 <span className="w-28 shrink-0 truncate text-right font-mono text-[0.6875rem] text-fg-2 sm:w-36">{lane}</span>
                 <div className="relative h-5 flex-1 rounded bg-surface">
                   <div className="absolute inset-y-1/2 left-0 right-0 h-px bg-line" />
-                  {entries.map((entry, index) =>
-                    entry.service === lane && entry.timestamp ? (
-                      <span
+                  {allEntries.map((entry, index) => {
+                    if (entry.service !== lane || !entry.timestamp) return null;
+                    const evidence = entry.evidenceId ? evidenceIndex.get(entry.evidenceId) : undefined;
+                    // Mouse shortcut to the cited evidence; the figure is aria-hidden and
+                    // keyboard users reach the same link in the list below.
+                    const Marker = evidence !== undefined ? "a" : "span";
+                    return (
+                      <Marker
                         key={index}
+                        {...(evidence !== undefined ? { href: `#${evidenceAnchor(evidence)}`, tabIndex: -1 } : {})}
                         title={`${formatUtcTime(entry.timestamp)} ${entry.service}: ${entry.summary}`}
-                        className={`absolute top-1/2 h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-inset ${
+                        className={`absolute top-1/2 h-3 w-3 -translate-x-1/2 transition-transform hover:scale-150 -translate-y-1/2 rounded-full border-2 border-inset ${
                           entry.kind === "context"
                             ? "bg-context"
                             : entry.severity === "critical"
@@ -46,8 +86,8 @@ export function IncidentTimeline({ incident }: { incident: Incident }) {
                         }`}
                         style={{ left: `${((Date.parse(entry.timestamp) - start) / span) * 96 + 2}%` }}
                       />
-                    ) : null,
-                  )}
+                    );
+                  })}
                 </div>
               </div>
             ))}
@@ -94,7 +134,7 @@ export function IncidentTimeline({ incident }: { incident: Incident }) {
           );
         })}
       </ol>
-      {incident.contextEventCount > incident.timeline.filter((entry) => entry.kind === "context").length && (
+      {!serviceFilter && incident.contextEventCount > incident.timeline.filter((entry) => entry.kind === "context").length && (
         <p className="text-xs text-fg-muted">
           {incident.contextEventCount} nearby warnings exist; the timeline shows the first ones.
         </p>

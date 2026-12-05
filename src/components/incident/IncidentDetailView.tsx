@@ -220,7 +220,7 @@ function IncidentDetail({ incident }: { incident: Incident }) {
         )}
         <ol className="space-y-3">
           {incident.evidence.map((item, index) => (
-            <li key={item.id} id={evidenceAnchor(index)} className="card scroll-mt-24 p-4">
+            <li key={item.id} id={evidenceAnchor(index)} className="card scroll-mt-24 p-4 transition-shadow target:border-accent target:ring-1 target:ring-accent">
               <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 text-xs">
                 <span className="font-semibold text-fg">Evidence {index + 1}</span>
                 <span className="font-mono text-fg-2">{item.sourceFile}:{item.lineNumber}</span>

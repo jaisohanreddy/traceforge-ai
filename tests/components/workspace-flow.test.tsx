@@ -162,6 +162,24 @@ describe("IncidentDetailView", () => {
     expect(within(firstEvidence).getByText(/Cited line 1:/)).toBeTruthy();
     expect(screen.getAllByText("Context, not anomalous").length).toBeGreaterThan(0);
 
+    // The cross-service timeline can be narrowed to one service and restored.
+    const filters = screen.getByRole("group", { name: "Filter timeline by service" });
+    const total = Number(within(filters).getByText(/timeline events\.$/).textContent!.match(/^(\d+)/)![1]);
+    fireEvent.click(within(filters).getByRole("button", { name: "payments" }));
+    expect(within(filters).getByRole("button", { name: "payments" }).getAttribute("aria-pressed")).toBe("true");
+    const summary = within(filters).getByText(/^Showing \d+ of \d+ timeline events for payments\.$/).textContent!;
+    const [, shown, of] = summary.match(/Showing (\d+) of (\d+)/)!.map(Number);
+    expect(of).toBe(total);
+    expect(shown).toBeGreaterThan(0);
+    expect(shown).toBeLessThan(total);
+    const timeline = screen.getByRole("heading", { level: 2, name: "Cross-service timeline" }).closest("section")!;
+    const rows = timeline.querySelectorAll("ol > li");
+    expect(rows).toHaveLength(shown!);
+    rows.forEach((row) => expect(row.textContent).toContain("payments"));
+    await expectNoAxeViolations(container);
+    fireEvent.click(within(filters).getByRole("button", { name: "All services" }));
+    expect(timeline.querySelectorAll("ol > li")).toHaveLength(total);
+
     await expectNoAxeViolations(container);
   });
 });
