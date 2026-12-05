@@ -13,6 +13,7 @@ import {
 import { useWorkspace } from "@/context/WorkspaceContext";
 import { pluralize } from "@/lib/format";
 import { NAV_ITEMS, type NavItemId } from "./NavigationItems";
+import { STATUS_TONES } from "@/components/ui/tones";
 
 interface SidebarProps {
   onNavigate?: () => void;
@@ -100,7 +101,7 @@ export function Sidebar({ onNavigate }: SidebarProps) {
             <span className="text-[11px] font-medium text-fg-2">Deterministic engine</span>
             <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-fg" aria-live="polite">
               <span
-                className={`h-1.5 w-1.5 rounded-full ${analysis.status === "running" ? "bg-accent animate-pulse-dot" : report ? "bg-sev-low" : "bg-fg-muted"}`}
+                className={`h-1.5 w-1.5 rounded-full ${analysis.status === "running" ? "bg-accent animate-pulse-dot" : report ? STATUS_TONES.success.fill : STATUS_TONES.neutral.fill}`}
                 aria-hidden="true"
               />
               {status}

@@ -4,6 +4,12 @@ import { useState } from "react";
 import { LogLevelLabel } from "@/components/dashboard/SeverityBadge";
 import { formatUtcTime } from "@/lib/format";
 import type { Incident } from "@/types/incident";
+import { CONTEXT_TONE, LOG_LEVEL_TONES } from "@/components/ui/tones";
+
+/** Marker colour follows the line's own level; context lines use the context tone. */
+function markerFill(entry: Incident["timeline"][number]): string {
+  return entry.kind === "context" ? CONTEXT_TONE.fill : LOG_LEVEL_TONES[entry.severity].fill;
+}
 
 export function evidenceAnchor(index: number): string {
   return `evidence-${index + 1}`;
@@ -75,15 +81,7 @@ export function IncidentTimeline({ incident }: { incident: Incident }) {
                         key={index}
                         {...(evidence !== undefined ? { href: `#${evidenceAnchor(evidence)}`, tabIndex: -1 } : {})}
                         title={`${formatUtcTime(entry.timestamp)} ${entry.service}: ${entry.summary}`}
-                        className={`absolute top-1/2 h-3 w-3 -translate-x-1/2 transition-transform hover:scale-150 -translate-y-1/2 rounded-full border-2 border-inset ${
-                          entry.kind === "context"
-                            ? "bg-context"
-                            : entry.severity === "critical"
-                              ? "bg-sev-critical"
-                              : entry.severity === "error"
-                                ? "bg-sev-critical/80"
-                                : "bg-sev-high"
-                        }`}
+                        className={`absolute top-1/2 h-3 w-3 -translate-x-1/2 transition-transform hover:scale-150 -translate-y-1/2 rounded-full border-2 border-inset ${markerFill(entry)}`}
                         style={{ left: `${((Date.parse(entry.timestamp) - start) / span) * 96 + 2}%` }}
                       />
                     );
@@ -105,9 +103,7 @@ export function IncidentTimeline({ incident }: { incident: Incident }) {
           return (
             <li key={`${entry.sourceFile}:${entry.lineNumber}:${index}`} className="relative pb-4 last:pb-0">
               <span
-                className={`absolute top-1.5 -left-[1.6875rem] h-2.5 w-2.5 rounded-full border-2 border-surface ${
-                  entry.kind === "context" ? "bg-context" : "bg-sev-critical"
-                }`}
+                className={`absolute top-1.5 -left-[1.6875rem] h-2.5 w-2.5 rounded-full border-2 border-surface ${markerFill(entry)}`}
                 aria-hidden="true"
               />
               <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs">

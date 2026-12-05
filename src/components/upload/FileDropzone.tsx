@@ -15,6 +15,7 @@ import { useWorkspace } from "@/context/WorkspaceContext";
 import { formatBytes, pluralize } from "@/lib/format";
 import { INTAKE_CONFIG } from "@/lib/schemas/intake";
 import type { ArtifactKind } from "@/types/incident";
+import { STATUS_TONES } from "@/components/ui/tones";
 
 interface FileDropzoneProps {
   kind: ArtifactKind;
@@ -135,7 +136,7 @@ export function FileDropzone({ kind, title, subtitle, headingLevel = "h3" }: Fil
       <div aria-live="polite" className="sr-only">{statusMessage}</div>
 
       {errors.length > 0 && (
-        <div role="alert" className="mt-3 rounded-lg border border-sev-critical-line bg-sev-critical-bg px-3.5 py-2.5 text-xs text-sev-critical">
+        <div role="alert" className={`mt-3 rounded-lg border px-3.5 py-2.5 text-xs ${STATUS_TONES.danger.chip}`}>
           <p className="flex items-center gap-1.5 font-semibold">
             <AlertTriangleIcon className="h-3.5 w-3.5" />
             {pluralize(errors.length, "file")} not added
@@ -174,7 +175,7 @@ export function FileDropzone({ kind, title, subtitle, headingLevel = "h3" }: Fil
               <li key={item.id} className="flex items-center justify-between gap-3 px-3 py-2.5">
                 <div className="min-w-0 flex-1">
                   <p className="flex items-center gap-2">
-                    <CheckCircleOutlineIcon className="h-3.5 w-3.5 shrink-0 text-sev-low" aria-hidden="true" />
+                    <CheckCircleOutlineIcon className={`h-3.5 w-3.5 shrink-0 ${STATUS_TONES.success.text}`} aria-hidden="true" />
                     <span className="truncate font-mono text-xs font-medium text-fg">{item.name}</span>
                   </p>
                   <p className="tabular mt-0.5 pl-5.5 text-[0.6875rem] text-fg-muted">

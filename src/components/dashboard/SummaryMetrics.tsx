@@ -1,17 +1,10 @@
-import type { IncidentReport, IncidentSeverityLevel } from "@/types/incident";
+import type { IncidentReport } from "@/types/incident";
 import { formatDuration, formatUtcDateTime } from "@/lib/format";
-
-const SEVERITY_ORDER: IncidentSeverityLevel[] = ["critical", "high", "medium", "low"];
-const SEVERITY_TEXT: Record<IncidentSeverityLevel, string> = {
-  critical: "text-sev-critical",
-  high: "text-sev-high",
-  medium: "text-sev-medium",
-  low: "text-sev-low",
-};
+import { INCIDENT_SEVERITY_ORDER, INCIDENT_TONES } from "@/components/ui/tones";
 
 export function SummaryMetrics({ report }: { report: IncidentReport }) {
   const { summary } = report;
-  const bySeverity = SEVERITY_ORDER.map((severity) => ({
+  const bySeverity = INCIDENT_SEVERITY_ORDER.map((severity) => ({
     severity,
     count: report.incidents.filter((incident) => incident.severity === severity).length,
   })).filter((entry) => entry.count > 0);
@@ -38,7 +31,7 @@ export function SummaryMetrics({ report }: { report: IncidentReport }) {
             {metric.severities && metric.severities.length > 0 && (
               <dd className="tabular mt-0.5 flex flex-wrap gap-x-2.5 text-xs">
                 {metric.severities.map((entry) => (
-                  <span key={entry.severity} className={SEVERITY_TEXT[entry.severity]}>
+                  <span key={entry.severity} className={INCIDENT_TONES[entry.severity].text}>
                     {entry.count} {entry.severity}
                   </span>
                 ))}

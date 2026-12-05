@@ -15,6 +15,7 @@ import { useWorkspace } from "@/context/WorkspaceContext";
 import { DEMO_SCENARIO } from "@/lib/demo";
 import { pluralize } from "@/lib/format";
 import { downloadReport } from "@/lib/report-export";
+import { STATUS_TONES } from "@/components/ui/tones";
 
 export const RESULTS_HEADING_ID = "analysis-results-heading";
 
@@ -73,9 +74,9 @@ export function AnalysisConsole() {
     analysis.status === "running"
       ? { label: "Analysing", tone: "text-accent", icon: <SpinnerIcon className="h-3.5 w-3.5 animate-spin" /> }
       : analysis.status === "error"
-        ? { label: "Analysis failed", tone: "text-sev-critical", icon: <AlertTriangleIcon className="h-3.5 w-3.5" /> }
+        ? { label: "Analysis failed", tone: STATUS_TONES.danger.text, icon: <AlertTriangleIcon className="h-3.5 w-3.5" /> }
         : report
-          ? { label: "Report ready", tone: "text-sev-low", icon: <CheckCircleOutlineIcon className="h-3.5 w-3.5" /> }
+          ? { label: "Report ready", tone: STATUS_TONES.success.text, icon: <CheckCircleOutlineIcon className="h-3.5 w-3.5" /> }
           : logFiles.length > 0
             ? { label: "Ready to analyse", tone: "text-fg", icon: <span className="h-2 w-2 rounded-full bg-accent animate-pulse-dot" aria-hidden="true" /> }
             : { label: "Awaiting logs", tone: "text-fg-muted", icon: <span className="h-2 w-2 rounded-full bg-fg-muted" aria-hidden="true" /> };
@@ -187,7 +188,7 @@ export function AnalysisConsole() {
               <span
                 className={`mt-0.5 flex h-6 w-6 shrink-0 items-center justify-center rounded-full border font-mono text-[0.6875rem] font-semibold ${
                   stage.state === "done"
-                    ? "border-sev-low-line bg-sev-low-bg text-sev-low"
+                    ? STATUS_TONES.success.chip
                     : stage.state === "running"
                       ? "border-accent bg-accent-soft text-accent"
                       : "border-line-strong text-fg-muted"
@@ -211,13 +212,13 @@ export function AnalysisConsole() {
       </Card>
 
       {analysis.status === "error" && (
-        <p role="alert" className="mt-3 flex items-start gap-2 rounded-lg border border-sev-critical-line bg-sev-critical-bg px-4 py-3 text-sm text-sev-critical">
+        <p role="alert" className={`mt-3 flex items-start gap-2 rounded-lg border px-4 py-3 text-sm ${STATUS_TONES.danger.chip}`}>
           <AlertTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" />
           {analysis.message}
         </p>
       )}
       {demoState === "error" && (
-        <p role="alert" className="mt-3 flex items-start gap-2 rounded-lg border border-sev-critical-line bg-sev-critical-bg px-4 py-3 text-sm text-sev-critical">
+        <p role="alert" className={`mt-3 flex items-start gap-2 rounded-lg border px-4 py-3 text-sm ${STATUS_TONES.danger.chip}`}>
           <AlertTriangleIcon className="mt-0.5 h-4 w-4 shrink-0" />
           {demoError}
         </p>

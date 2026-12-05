@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 
@@ -56,5 +57,28 @@ describe("design token contrast (WCAG 2.2 AA)", () => {
 
   it("strong borders meet the 3:1 non-text contrast minimum", () => {
     expect(contrast("line-strong", "surface")).toBeGreaterThanOrEqual(3);
+  });
+});
+
+describe("design token discipline", () => {
+  const root = fileURLToPath(new URL("../src/", import.meta.url));
+  const sources = readdirSync(root, { recursive: true, encoding: "utf8" })
+    .filter((file) => /\.(tsx?|css)$/.test(file) && !file.endsWith("globals.css"))
+    .map((file) => ({ file, text: readFileSync(join(root, file), "utf8") }));
+
+  it("keeps severity colours in the shared tone map only", () => {
+    const offenders = sources
+      .filter(({ file, text }) => !file.endsWith("tones.ts") && /\b(?:text|bg|border|fill|stroke)-sev-/.test(text))
+      .map(({ file }) => file);
+    expect(offenders).toEqual([]);
+  });
+
+  it("uses design tokens instead of hard-coded hex colours", () => {
+    const offenders = sources.filter(({ text }) => /\[#[0-9a-fA-F]{3,8}\]/.test(text)).map(({ file }) => file);
+    expect(offenders).toEqual([]);
+  });
+
+  it("accent hover keeps primary button text readable", () => {
+    expect(contrast("accent-ink", "accent-hover")).toBeGreaterThanOrEqual(4.5);
   });
 });
