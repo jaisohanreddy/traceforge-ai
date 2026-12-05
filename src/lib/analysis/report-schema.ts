@@ -1,10 +1,13 @@
 import { z } from "zod";
+import { AiInvestigationSchema, runbookRef } from "../ai/schema";
 
 /**
  * Versioned contract for the exported incident report. Bump the major
  * version for breaking changes so downstream consumers can detect them.
+ * 2.1.0 added the optional `aiInvestigations` list; 2.0.0 reports remain
+ * valid apart from the version string.
  */
-export const REPORT_SCHEMA_VERSION = "2.0.0";
+export const REPORT_SCHEMA_VERSION = "2.1.0";
 
 export const LogSeveritySchema = z.enum(["critical", "error", "warn", "info", "debug", "unknown"]);
 export const IncidentSeverityLevelSchema = z.enum(["critical", "high", "medium", "low"]);
@@ -147,6 +150,32 @@ export const IncidentReportSchema = z.object({
     timeRange: z.object({ start: IsoDateTime, end: IsoDateTime }).nullable(),
   }),
   incidents: z.array(IncidentSchema),
+  /**
+   * Optional AI-assisted hypotheses, added only after the user consented to
+   * send a redacted excerpt. They never change the deterministic fields above
+   * (`analysisMethod` stays "deterministic"); every citation must resolve to
+   * evidence or a runbook match of the same incident.
+   */
+  aiInvestigations: z.array(AiInvestigationSchema).optional(),
+}).superRefine((report, ctx) => {
+  for (const [index, investigation] of (report.aiInvestigations ?? []).entries()) {
+    const incident = report.incidents.find((item) => item.id === investigation.incidentId);
+    const path = ["aiInvestigations", index];
+    if (!incident) {
+      ctx.addIssue({ code: "custom", path, message: `AI investigation refers to unknown incident ${investigation.incidentId}.` });
+      continue;
+    }
+    const evidence = new Set(incident.evidence.map((item) => item.id));
+    const runbooks = new Set(incident.runbookMatches.map(runbookRef));
+    for (const item of [...investigation.hypotheses, ...investigation.nextChecks]) {
+      for (const id of item.evidenceIds) {
+        if (!evidence.has(id)) ctx.addIssue({ code: "custom", path, message: `AI investigation cites unknown evidence ${id}.` });
+      }
+      for (const ref of item.runbookRefs) {
+        if (!runbooks.has(ref)) ctx.addIssue({ code: "custom", path, message: `AI investigation cites unknown runbook section ${ref}.` });
+      }
+    }
+  }
 });
 
 export type IncidentReport = z.infer<typeof IncidentReportSchema>;

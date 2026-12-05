@@ -9,10 +9,17 @@ sections, and writes a report in which every claim cites the log line it came
 from.
 
 **How it works today:** analysis is **deterministic and rule-based**. No
-large language model is involved. The same inputs always produce the same
-report. Uploaded files are processed in the browser in a Web Worker, and the
-Content Security Policy (`connect-src 'self'`) stops the page from sending
+large language model is involved in it. The same inputs always produce the
+same report. Uploaded files are processed in the browser in a Web Worker, and
+the Content Security Policy (`connect-src 'self'`) stops the page from sending
 them to any other origin.
+
+**Optional AI-assisted investigation:** if the server is given a Gemini
+Developer API key (free tier), each incident offers an *AI hypothesis*
+section. Nothing is sent unless you review a short, redacted excerpt of that
+one incident and agree, for every request. The excerpt then goes to Google.
+See [AI-assisted investigation](#optional-ai-assisted-investigation-gemini-free-tier).
+Without a key the feature is hidden and nothing leaves the browser.
 
 ---
 
@@ -26,6 +33,7 @@ TRACEFORGE is a guided, four-step workflow at a single URL:
 4. **Report:** a plain-language health summary, the incident list, and for each incident:
    - an overview
    - the probable cause, with **detected** facts kept separate from the **inferred** explanation
+   - optionally, AI-generated hypotheses, labelled as unverified and kept separate from the deterministic findings (only when a Gemini key is configured)
    - the recommended next action, quoted from your runbook with its source line
    - runbook guidance
    - a timeline that links to the exact evidence lines
@@ -71,6 +79,15 @@ npm install
 npm run dev          # http://localhost:3000
 ```
 
+Open the **localhost** URL. Next.js blocks its development connection for other
+hosts, such as the "Network" address `next dev` prints, and the page then loads
+but does not respond to clicks. To use the development server from another
+address, allow it explicitly:
+
+```bash
+ALLOWED_DEV_ORIGINS=192.168.0.103 npm run dev
+```
+
 Click **Get started**, then **Try with demo files**. This loads six bundled files from
 [public/demo/](public/demo/) through the normal validation path: three logs (one of them a
 Cloud Logging export) and three runbooks. The result is two incidents. One is
@@ -88,6 +105,7 @@ timeouts across 5 services).
 | `npm run typecheck` | `tsc --noEmit` (strict, `noUncheckedIndexedAccess`) |
 | `npm test` | Vitest: engine unit tests, regression tests, and component and accessibility tests |
 | `npm run test:coverage` | Tests with a V8 coverage report |
+| `npm run test:ai-live` | One real Gemini request with synthetic data (needs `GEMINI_API_KEY` in `.env.local`; never run in CI) |
 
 ## Architecture
 
@@ -108,6 +126,12 @@ Browser
 - **Pipeline stages.** All stages live in
   [src/lib/analysis/](src/lib/analysis/). Each one is a pure function with its
   own tests in [tests/analysis/](tests/analysis/).
+- **AI (optional).** Code lives in [src/lib/ai/](src/lib/ai/). The browser builds a
+  redacted excerpt ([evidence-package.ts](src/lib/ai/evidence-package.ts)) and, after
+  consent, posts it to `POST /api/ai/investigate`. That route handler is the only
+  code that reads the key; it redacts again, calls Gemini and checks citations.
+  The browser then checks every citation again against the deterministic report.
+  `GET /api/ai/status` says whether a key is configured, without revealing it.
 - **Routes.** The whole workflow lives at `/`. The earlier dashboard routes (`/incidents`, `/incidents/[id]`, `/logs`, `/runbooks`) redirect there.
 - **UI.**
   - Components live in [src/components/workflow/](src/components/workflow/).
@@ -116,7 +140,12 @@ Browser
 
 ## Security
 
-- **No API keys, secrets or external services.**
+- **No secrets are needed.** The only optional secret is `GEMINI_API_KEY`. It is read
+  only by server code (`import "server-only"`), sent to Google only in the
+  `x-goog-api-key` header, and never returned to the browser, logged or put in a URL.
+  It has no `NEXT_PUBLIC_` prefix, so Next.js never bundles it for the browser.
+- **The browser still connects only to its own origin** (`connect-src 'self'`).
+  When the optional AI feature is used, this app's server calls Google.
 - **Security headers** are set for every route in [next.config.ts](next.config.ts):
   - CSP: `connect-src 'self'`, `frame-ancestors 'none'`, `object-src 'none'`
   - HSTS
@@ -163,19 +192,91 @@ GCP_PROJECT_ID=your-project ./scripts/deploy-cloud-run.sh
 ### Environment variables
 
 The application needs **no** secrets or configuration. See
-[.env.example](.env.example).
+[.env.example](.env.example). The optional AI feature is for local development
+for now: the deploy script does not pass a Gemini key, so it stays off on
+Cloud Run.
 
 | Variable | Default | Used by |
 | --- | --- | --- |
 | `PORT` | `8080` in the image, `3000` locally | Next.js server |
 | `HOSTNAME` | `0.0.0.0` in the image | Next.js server bind address |
 | `NEXT_TELEMETRY_DISABLED` | `1` in the image | Opt out of Next.js telemetry |
+| `GEMINI_API_KEY` | none (AI off) | Optional AI investigation, server only |
+| `GEMINI_MODEL` | `gemini-3.5-flash-lite` | Optional AI investigation |
 | `GCP_PROJECT_ID` | none (required) | `scripts/deploy-cloud-run.sh` only |
 | `GCP_REGION` | `us-central1` | `scripts/deploy-cloud-run.sh` only |
 | `SERVICE_NAME` | `traceforge-ai` | `scripts/deploy-cloud-run.sh` only |
 
 Never commit `.env` files or credentials. They are excluded by `.gitignore`
 and `.dockerignore`.
+
+## Optional: AI-assisted investigation (Gemini, free tier)
+
+The deterministic report is always the source of truth. The AI section only
+adds candidate explanations, and it must cite evidence the engine already found.
+
+**Setup (local development only)**
+
+1. Create a key in [Google AI Studio](https://aistudio.google.com/apikey) in a
+   project **without billing**. That keeps every request on the free tier, which
+   costs nothing; when its quota runs out, requests fail instead of being charged.
+   Do not enable billing on that project.
+2. Put the key in `.env.local`, which git and Docker ignore:
+   ```bash
+   GEMINI_API_KEY=your-key
+   # GEMINI_MODEL=gemini-3.5-flash-lite   # optional override
+   ```
+3. Restart `npm run dev`. Each incident shows **AI-assisted investigation**.
+
+The default model, `gemini-3.5-flash-lite`, is a stable model that Google's
+[pricing page](https://ai.google.dev/gemini-api/docs/pricing) lists with free-tier
+input and output (checked December 2026). Free-tier models and limits change;
+check the pricing and rate-limit pages if requests start failing.
+
+**What is sent, and only after you agree**
+
+- One incident at a time. Per request, at most 12 evidence lines (400 characters each),
+  8 failure patterns, 5 runbook section headings with up to 4 steps each, and the
+  deterministic summary. Never whole files.
+- File names and line numbers are replaced by ids such as `E1` and `R1`.
+- Emails, IPv4 and IPv6 addresses, credentials in `name=value` or JSON form,
+  `Authorization` headers, bearer tokens, JWTs, common API key formats, URL
+  passwords, private keys, card numbers and long opaque tokens are replaced with
+  `[redacted-…]`. **Redaction is pattern-based and is not perfect:** secrets with no
+  recognisable shape, names and business data in free text can pass through. The
+  exact text is shown before you agree, and the server redacts it again.
+- You tick a consent box for each request. The box resets after every request.
+- **Google's free tier may use what you send to improve its products** (see the
+  [Gemini API terms](https://ai.google.dev/gemini-api/terms)). Do not send
+  confidential or personal data. Use synthetic data for testing.
+
+**What comes back, and how it is checked**
+
+- Gemini is asked for JSON matching a schema (`responseJsonSchema`), and the answer is validated with Zod.
+- Any hypothesis or check that cites an evidence id or runbook section not in the
+  excerpt is discarded, on the server and again in the browser against the
+  deterministic report. If no hypothesis survives, the answer is rejected.
+- Results are labelled **AI hypothesis**, marked unverified, and shown apart from
+  the detected and inferred findings. Exports include them under
+  `aiInvestigations` (report schema 2.1.0); `analysisMethod` stays `deterministic`.
+
+**Limits and failure handling**
+
+- 25-second timeout per attempt, and one retry for transient errors (408, 5xx, network).
+  Quota errors (429) are never retried.
+- At most 5 requests a minute, 100 a day and 2 at a time per server process,
+  well within the free tier. Request bodies are capped at 48 KB and model output at 4,096 tokens.
+- When the quota is exhausted or Gemini fails, the section shows **AI unavailable**
+  and the deterministic report is unchanged. There is no paid fallback and no other provider.
+- Uses the stateless `generateContent` method, not the Interactions API, which stores requests by default.
+- Errors include Google's own message (for example `INVALID_ARGUMENT: API key not valid`),
+  with the key masked, sensitive-looking values redacted and the length capped.
+
+**Troubleshooting:** a `GEMINI_API_KEY` or `GEMINI_MODEL` exported in your shell
+takes precedence over `.env.local` for `npm run dev` (a Next.js rule). A stale
+exported key makes Google answer `INVALID_ARGUMENT: API key not valid`; run
+`unset GEMINI_API_KEY GEMINI_MODEL` and restart. `npm run test:ai-live` always
+uses `.env.local` when it sets these, and prints which source it used.
 
 ## Continuous integration
 
@@ -200,3 +301,6 @@ and `.dockerignore`.
   is inferred.
 - **Session-only state.** Everything lives in the browser tab: staged files
   and reports are lost when the page reloads.
+- **AI hypotheses can be wrong.** They are checked for valid citations, not for
+  correctness. The rate limiter is per process and does not coordinate across
+  instances. Redaction can miss sensitive values.

@@ -1,4 +1,5 @@
 import type { NextConfig } from "next";
+import { parseAllowedDevOrigins } from "./src/lib/dev-origins";
 
 const isDev = process.env.NODE_ENV !== "production";
 
@@ -43,6 +44,9 @@ const nextConfig: NextConfig = {
   poweredByHeader: false,
   // Self-contained server bundle for the Cloud Run container image.
   output: "standalone",
+  // Development only: hosts other than localhost allowed to load dev resources
+  // (for example, opening the dev server through a LAN address). Opt-in.
+  allowedDevOrigins: parseAllowedDevOrigins(process.env.ALLOWED_DEV_ORIGINS),
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },

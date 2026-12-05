@@ -8,6 +8,8 @@ import { stagger } from "@/components/ui/motion";
 import { LogLevelLabel, SeverityBadge } from "@/components/ui/SeverityBadge";
 import { formatDuration, formatUtcDateTime, formatUtcTime, pluralize } from "@/lib/format";
 import type { ActionKind, Incident, IncidentAction } from "@/types/incident";
+import { AiInvestigationSection } from "./AiInvestigationSection";
+import { Disclosure, Tag } from "./parts";
 
 const ACTION_GROUPS: { kind: ActionKind; title: string }[] = [
   { kind: "investigation", title: "Investigate" },
@@ -47,14 +49,6 @@ function Section({ id, title, index, children, aside }: { id: string; title: str
       </div>
       {children}
     </section>
-  );
-}
-
-function Tag({ children }: { children: ReactNode }) {
-  return (
-    <span className="rounded border border-line-strong/50 px-1.5 py-px text-[0.6875rem] font-medium tracking-wide text-fg-2 uppercase">
-      {children}
-    </span>
   );
 }
 
@@ -119,18 +113,6 @@ function useRevealLinkedEvidence() {
     document.addEventListener("click", onClick, true);
     return () => document.removeEventListener("click", onClick, true);
   }, []);
-}
-
-function Disclosure({ summary, children }: { summary: ReactNode; children: ReactNode }) {
-  return (
-    <details className="disclosure group">
-      <summary className="inline-flex items-center gap-1.5 rounded py-1 text-sm text-fg-2 hover:text-fg">
-        <span aria-hidden="true" className="inline-block transition-transform duration-200 group-open:rotate-90">›</span>
-        {summary}
-      </summary>
-      <div className="pt-3">{children}</div>
-    </details>
-  );
 }
 
 export function IncidentPanel({ incident, runbooksProvided }: { incident: Incident; runbooksProvided: boolean }) {
@@ -217,6 +199,8 @@ export function IncidentPanel({ incident, runbooksProvided }: { incident: Incide
           </div>
         </div>
       </Section>
+
+      <AiInvestigationSection incident={incident} index={2} />
 
       <Section id="action-heading" title="Recommended next action" index={2}>
         {action ? (

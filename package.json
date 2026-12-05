@@ -11,7 +11,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:coverage": "vitest run --coverage"
+    "test:coverage": "vitest run --coverage",
+    "test:ai-live": "GEMINI_LIVE_TEST=1 vitest run tests/ai/gemini-live.test.ts"
   },
   "dependencies": {
     "next": "^16.0.0",

@@ -9,6 +9,7 @@ import {
   useState,
   type ReactNode,
 } from "react";
+import type { AiInvestigation } from "@/lib/ai/schema";
 import { runAnalysis as runAnalysisInWorker } from "@/lib/analysis/run-analysis";
 import type { AnalysisProgressEvent, AnalysisStageId } from "@/lib/analysis/stages";
 import { fetchDemoFiles } from "@/lib/demo";
@@ -61,6 +62,12 @@ interface WorkspaceContextValue {
   loadDemoFiles: () => Promise<DemoLoadResult>;
   /** Lines of an uploaded file (1-based line N is index N-1), for citation previews. */
   getSourceLines: (fileName: string) => readonly string[] | null;
+  /**
+   * Optional AI-assisted hypotheses per incident id, kept apart from the
+   * deterministic report and cleared whenever the report changes.
+   */
+  aiInvestigations: Readonly<Record<string, AiInvestigation>>;
+  saveAiInvestigation: (investigation: AiInvestigation) => void;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
@@ -83,6 +90,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [report, setReport] = useState<IncidentReport | null>(null);
   const [analysis, setAnalysis] = useState<AnalysisState>({ status: "idle" });
   const [lastProgress, setLastProgress] = useState<StageProgress | null>(null);
+  const [aiInvestigations, setAiInvestigations] = useState<Readonly<Record<string, AiInvestigation>>>({});
 
   // Refs hold the authoritative artifact lists so async operations never read
   // stale state; React state mirrors them for rendering.
@@ -110,6 +118,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     inputsVersionRef.current += 1;
     inFlightRef.current = null;
     setReport(null);
+    setAiInvestigations({});
     setLastProgress(null);
     setAnalysis({ status: "idle" });
   }, []);
@@ -204,6 +213,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         );
         if (version !== inputsVersionRef.current) return null;
         setReport(result);
+        setAiInvestigations({});
         setLastProgress(progress);
         setAnalysis({ status: "idle" });
         return result;
@@ -256,6 +266,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return lines;
   }, []);
 
+  const saveAiInvestigation = useCallback((investigation: AiInvestigation) => {
+    setAiInvestigations((current) => ({ ...current, [investigation.incidentId]: investigation }));
+  }, []);
+
   const incidents = useMemo(() => report?.incidents ?? [], [report]);
 
   const value = useMemo<WorkspaceContextValue>(
@@ -275,10 +289,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       cancelAnalysis,
       loadDemoFiles,
       getSourceLines,
+      aiInvestigations,
+      saveAiInvestigation,
     }),
     [
       logFiles, runbooks, report, incidents, analysis, lastProgress, addArtifacts, replaceArtifact,
       removeArtifact, clearArtifacts, resetWorkspace, runAnalysis, cancelAnalysis, loadDemoFiles, getSourceLines,
+      aiInvestigations, saveAiInvestigation,
     ],
   );
 

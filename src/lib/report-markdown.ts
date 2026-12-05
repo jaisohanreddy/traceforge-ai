@@ -1,5 +1,6 @@
 import { formatDuration, formatUtcDateTime, formatUtcTime } from "@/lib/format";
 import { systemHealth } from "@/lib/health";
+import type { AiInvestigation } from "@/lib/ai/schema";
 import type { ActionKind, Incident, IncidentReport } from "@/types/incident";
 
 /**
@@ -29,7 +30,40 @@ function text(value: string): string {
   return value.replace(/\s*\n\s*/g, " ").replace(/([\\|*_<>[\]#])/g, "\\$1");
 }
 
-function incidentSection(incident: Incident): string[] {
+function aiSection(investigation: AiInvestigation): string[] {
+  const lines: string[] = [
+    "### AI-assisted hypotheses (unverified)",
+    "",
+    `> ${text(investigation.notice)}`,
+    "",
+    `Generated ${formatUtcDateTime(investigation.generatedAt)} by ${code(investigation.model)} (Gemini Developer API) from a redacted excerpt the user chose to send: ${investigation.excerpt.evidenceLines} evidence lines, ${investigation.excerpt.patterns} patterns, ${investigation.excerpt.runbookSections} runbook sections, ${investigation.excerpt.redactions} values redacted.${investigation.rejectedItems > 0 ? ` ${investigation.rejectedItems} items citing unknown evidence were discarded.` : ""}`,
+    "",
+    text(investigation.summary),
+    "",
+  ];
+  investigation.hypotheses.forEach((item, index) => {
+    lines.push(`${index + 1}. **${text(item.statement)}** (AI confidence: ${item.confidence})`);
+    if (item.reasoning) lines.push(`   - Reasoning: ${text(item.reasoning)}`);
+    lines.push(`   - Cites: ${[...item.evidenceIds, ...item.runbookRefs].map(code).join(", ")}`);
+  });
+  lines.push("");
+  if (investigation.nextChecks.length > 0) {
+    lines.push("**Suggested checks (AI):**", "");
+    for (const check of investigation.nextChecks) {
+      const cites = [...check.evidenceIds, ...check.runbookRefs];
+      lines.push(`- ${text(check.action)}${cites.length > 0 ? ` (${cites.map(code).join(", ")})` : ""}`);
+    }
+    lines.push("");
+  }
+  if (investigation.caveats.length > 0) {
+    lines.push("**AI caveats:**", "");
+    for (const caveat of investigation.caveats) lines.push(`- ${text(caveat)}`);
+    lines.push("");
+  }
+  return lines;
+}
+
+function incidentSection(incident: Incident, investigation?: AiInvestigation): string[] {
   const lines: string[] = [];
   const services = incident.services.map((service) => service.service).join(", ");
   lines.push(`## ${incident.id} · ${incident.severity.toUpperCase()} · ${text(incident.title)}`, "");
@@ -48,6 +82,8 @@ function incidentSection(incident: Incident): string[] {
   lines.push("**Detected facts:**", "");
   for (const reason of [...incident.severityReasons, ...incident.evidenceStrengthReasons]) lines.push(`- ${text(reason)}`);
   lines.push("");
+
+  if (investigation) lines.push(...aiSection(investigation));
 
   lines.push("### Recommended actions", "");
   const kinds = (Object.keys(ACTION_TITLES) as ActionKind[]).filter((kind) => incident.actions[kind].length > 0);
@@ -107,6 +143,12 @@ export function reportToMarkdown(report: IncidentReport): string {
     "",
     `Generated ${formatUtcDateTime(report.generatedAt)} by deterministic, rule-based analysis (no AI model). Report schema ${report.schemaVersion}.`,
     "",
+    ...(report.aiInvestigations?.length
+      ? [
+          `AI-assisted hypotheses were requested for ${report.aiInvestigations.length === 1 ? "1 incident" : `${report.aiInvestigations.length} incidents`} and are shown in sections marked "unverified". They do not change the deterministic findings.`,
+          "",
+        ]
+      : []),
     "## System health",
     "",
     `**${health.headline}.** ${health.detail}`,
@@ -129,6 +171,8 @@ export function reportToMarkdown(report: IncidentReport): string {
   if (report.incidents.length === 0) {
     lines.push("## Incidents", "", "None detected.", "");
   }
-  for (const incident of report.incidents) lines.push(...incidentSection(incident));
+  for (const incident of report.incidents) {
+    lines.push(...incidentSection(incident, report.aiInvestigations?.find((item) => item.incidentId === incident.id)));
+  }
   return `${lines.join("\n").replace(/\n{3,}/g, "\n\n").trimEnd()}\n`;
 }
