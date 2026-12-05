@@ -1,222 +1,198 @@
-
 "use client";
 
 import {
   createContext,
   useCallback,
   useContext,
-  useEffect,
   useMemo,
   useRef,
   useState,
   type ReactNode,
 } from "react";
-import {
-  ingestFiles,
-  prepareIngestionPayload,
-  type IngestionBatchResult,
-} from "@/lib/ingestion";
-import { analyzeWorkspace as runIncidentAnalysis } from "@/lib/analysis/incident-engine";
-import type { IncidentReport } from "@/lib/analysis/incident-engine";
-import type { Incident } from "@/lib/analysis/report-schema";
+import { runAnalysis as runAnalysisInWorker } from "@/lib/analysis/run-analysis";
+import { fetchDemoFiles } from "@/lib/demo";
+import { ingestFiles, type IngestionBatchResult } from "@/lib/ingestion";
 import type {
   ArtifactKind,
+  Incident,
+  IncidentReport,
   IngestedArtifact,
-  PreparedIngestionPayload,
 } from "@/types/incident";
+
+export type AnalysisState =
+  | { status: "idle" }
+  | { status: "running" }
+  | { status: "error"; message: string };
+
+export interface DemoLoadResult {
+  added: number;
+  errors: string[];
+  report: IncidentReport | null;
+}
 
 interface WorkspaceContextValue {
   logFiles: IngestedArtifact[];
   runbooks: IngestedArtifact[];
+  /** The single source of truth for analysis output; null until analysed. */
+  report: IncidentReport | null;
   incidents: Incident[];
-  analysisReport: IncidentReport | null;
-  addArtifacts: (
-    kind: ArtifactKind,
-    files: FileList | readonly File[],
-  ) => Promise<IngestionBatchResult>;
+  analysis: AnalysisState;
+  addArtifacts: (kind: ArtifactKind, files: FileList | readonly File[]) => Promise<IngestionBatchResult>;
   removeArtifact: (kind: ArtifactKind, id: string) => void;
   clearArtifacts: (kind: ArtifactKind) => void;
-  prepareBackendPayload: () => PreparedIngestionPayload;
-  analyzeWorkspace: () => IncidentReport;
+  runAnalysis: () => Promise<IncidentReport | null>;
+  loadDemoScenario: () => Promise<DemoLoadResult>;
+  /** Lines of an uploaded file (1-based line N is index N-1), for citation previews. */
+  getSourceLines: (fileName: string) => readonly string[] | null;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
-function mergeUniqueArtifacts(
-  existing: readonly IngestedArtifact[],
-  incoming: readonly IngestedArtifact[],
-): IngestedArtifact[] {
-  const seenNames = new Set(
-    existing.map((item) => item.name.trim().toLowerCase()),
-  );
-  const seenContent = new Set(
-    existing.map((item) => `${item.sizeBytes}:${item.contentHash}`),
-  );
-
-  const accepted: IngestedArtifact[] = [];
-
-  for (const item of incoming) {
-    const normalizedName = item.name.trim().toLowerCase();
-    const contentKey = `${item.sizeBytes}:${item.contentHash}`;
-
-    if (seenNames.has(normalizedName) || seenContent.has(contentKey)) {
-      continue;
-    }
-
-    seenNames.add(normalizedName);
-    seenContent.add(contentKey);
-    accepted.push(item);
-  }
-
-  return [...accepted, ...existing];
-}
-
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [logFiles, setLogFiles] = useState<IngestedArtifact[]>([]);
   const [runbooks, setRunbooks] = useState<IngestedArtifact[]>([]);
-  const [analysisReport, setAnalysisReport] =
-    useState<IncidentReport | null>(null);
+  const [report, setReport] = useState<IncidentReport | null>(null);
+  const [analysis, setAnalysis] = useState<AnalysisState>({ status: "idle" });
 
-  const logFilesRef = useRef<IngestedArtifact[]>(logFiles);
-  const runbooksRef = useRef<IngestedArtifact[]>(runbooks);
+  // Refs hold the authoritative artifact lists so async operations never read
+  // stale state; React state mirrors them for rendering.
+  const artifactsRef = useRef<Record<ArtifactKind, IngestedArtifact[]>>({
+    "system-log": [],
+    "markdown-runbook": [],
+  });
+  // Ingestion for each channel is serialised so concurrent drops cannot race.
+  const ingestionQueueRef = useRef<Record<ArtifactKind, Promise<unknown>>>({
+    "system-log": Promise.resolve(),
+    "markdown-runbook": Promise.resolve(),
+  });
+  // Incremented whenever inputs change; a running analysis whose inputs
+  // changed underneath it is discarded instead of showing a stale report.
+  const inputsVersionRef = useRef(0);
+  const linesCacheRef = useRef(new Map<string, readonly string[]>());
 
-  useEffect(() => {
-    logFilesRef.current = logFiles;
-  }, [logFiles]);
-
-  useEffect(() => {
-    runbooksRef.current = runbooks;
-  }, [runbooks]);
+  const commit = useCallback((kind: ArtifactKind, next: IngestedArtifact[]) => {
+    artifactsRef.current[kind] = next;
+    if (kind === "system-log") setLogFiles(next);
+    else setRunbooks(next);
+    inputsVersionRef.current += 1;
+    setReport(null);
+    setAnalysis({ status: "idle" });
+  }, []);
 
   const addArtifacts = useCallback(
-    async (
-      kind: ArtifactKind,
-      files: FileList | readonly File[],
-    ): Promise<IngestionBatchResult> => {
-      const existing =
-        kind === "system-log" ? logFilesRef.current : runbooksRef.current;
-
-      const result = await ingestFiles(kind, files, existing);
-
-      if (result.added.length > 0) {
-        if (kind === "system-log") {
-          setLogFiles((prev) => {
-            const next = mergeUniqueArtifacts(prev, result.added);
-            logFilesRef.current = next;
-            return next;
-          });
-        } else {
-          setRunbooks((prev) => {
-            const next = mergeUniqueArtifacts(prev, result.added);
-            runbooksRef.current = next;
-            return next;
-          });
+    (kind: ArtifactKind, files: FileList | readonly File[]) => {
+      const snapshot = Array.from(files);
+      const task = ingestionQueueRef.current[kind].then(async () => {
+        const result = await ingestFiles(kind, snapshot, artifactsRef.current[kind]);
+        if (result.added.length > 0) {
+          commit(kind, [...result.added, ...artifactsRef.current[kind]]);
         }
-
-        setAnalysisReport(null);
-      }
-
-      return result;
+        return result;
+      });
+      ingestionQueueRef.current[kind] = task.catch(() => undefined);
+      return task;
     },
-    [],
+    [commit],
   );
 
-  const removeArtifact = useCallback((kind: ArtifactKind, id: string) => {
-    if (kind === "system-log") {
-      setLogFiles((prev) => {
-        const next = prev.filter((item) => item.id !== id);
-        logFilesRef.current = next;
-        return next;
+  const removeArtifact = useCallback(
+    (kind: ArtifactKind, id: string) => {
+      linesCacheRef.current.delete(id);
+      commit(kind, artifactsRef.current[kind].filter((item) => item.id !== id));
+    },
+    [commit],
+  );
+
+  const clearArtifacts = useCallback(
+    (kind: ArtifactKind) => {
+      for (const item of artifactsRef.current[kind]) linesCacheRef.current.delete(item.id);
+      commit(kind, []);
+    },
+    [commit],
+  );
+
+  const runAnalysis = useCallback(async (): Promise<IncidentReport | null> => {
+    const logs = artifactsRef.current["system-log"];
+    if (logs.length === 0) return null;
+
+    const version = inputsVersionRef.current;
+    setAnalysis({ status: "running" });
+    try {
+      const result = await runAnalysisInWorker({
+        logs: logs.map(({ name, content, contentHash }) => ({ name, content, contentHash })),
+        runbooks: artifactsRef.current["markdown-runbook"].map(({ name, content, contentHash }) => ({
+          name,
+          content,
+          contentHash,
+        })),
       });
-    } else {
-      setRunbooks((prev) => {
-        const next = prev.filter((item) => item.id !== id);
-        runbooksRef.current = next;
-        return next;
-      });
+      if (version !== inputsVersionRef.current) return null;
+      setReport(result);
+      setAnalysis({ status: "idle" });
+      return result;
+    } catch (error) {
+      if (version === inputsVersionRef.current) {
+        setAnalysis({
+          status: "error",
+          message: error instanceof Error ? error.message : "Analysis failed.",
+        });
+      }
+      return null;
     }
-
-    setAnalysisReport(null);
   }, []);
 
-  const clearArtifacts = useCallback((kind: ArtifactKind) => {
-    if (kind === "system-log") {
-      logFilesRef.current = [];
-      setLogFiles([]);
-    } else {
-      runbooksRef.current = [];
-      setRunbooks([]);
+  const loadDemoScenario = useCallback(async (): Promise<DemoLoadResult> => {
+    const files = await fetchDemoFiles();
+    const errors: string[] = [];
+    let added = 0;
+    for (const kind of ["system-log", "markdown-runbook"] as const) {
+      const batch = files.filter((entry) => entry.kind === kind).map((entry) => entry.file);
+      const result = await addArtifacts(kind, batch);
+      added += result.added.length;
+      errors.push(...result.errors);
     }
+    const analysed = await runAnalysis();
+    return { added, errors, report: analysed };
+  }, [addArtifacts, runAnalysis]);
 
-    setAnalysisReport(null);
+  const getSourceLines = useCallback((fileName: string): readonly string[] | null => {
+    const artifact = [...artifactsRef.current["system-log"], ...artifactsRef.current["markdown-runbook"]]
+      .find((item) => item.name === fileName);
+    if (!artifact) return null;
+    let lines = linesCacheRef.current.get(artifact.id);
+    if (!lines) {
+      lines = artifact.content.split("\n");
+      linesCacheRef.current.set(artifact.id, lines);
+    }
+    return lines;
   }, []);
 
-  const prepareBackendPayload = useCallback((): PreparedIngestionPayload => {
-    return prepareIngestionPayload(
-      logFilesRef.current,
-      runbooksRef.current,
-    );
-  }, []);
-
-  const analyzeWorkspace = useCallback((): IncidentReport => {
-    const report = runIncidentAnalysis({
-      logs: logFilesRef.current.map((file) => ({
-        name: file.name,
-        content: file.content,
-        contentHash: file.contentHash,
-      })),
-      runbooks: runbooksRef.current.map((file) => ({
-        name: file.name,
-        content: file.content,
-        contentHash: file.contentHash,
-      })),
-    });
-
-    setAnalysisReport(report);
-
-    return report;
-  }, []);
-
-  const incidents = useMemo(() => analysisReport?.incidents ?? [], [analysisReport]);
+  const incidents = useMemo(() => report?.incidents ?? [], [report]);
 
   const value = useMemo<WorkspaceContextValue>(
     () => ({
       logFiles,
       runbooks,
+      report,
       incidents,
-      analysisReport,
+      analysis,
       addArtifacts,
       removeArtifact,
       clearArtifacts,
-      prepareBackendPayload,
-      analyzeWorkspace,
+      runAnalysis,
+      loadDemoScenario,
+      getSourceLines,
     }),
-    [
-      logFiles,
-      runbooks,
-      incidents,
-      analysisReport,
-      addArtifacts,
-      removeArtifact,
-      clearArtifacts,
-      prepareBackendPayload,
-      analyzeWorkspace,
-    ],
+    [logFiles, runbooks, report, incidents, analysis, addArtifacts, removeArtifact, clearArtifacts, runAnalysis, loadDemoScenario, getSourceLines],
   );
 
-  return (
-    <WorkspaceContext.Provider value={value}>
-      {children}
-    </WorkspaceContext.Provider>
-  );
+  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }
 
 export function useWorkspace(): WorkspaceContextValue {
   const ctx = useContext(WorkspaceContext);
-
   if (!ctx) {
     throw new Error("useWorkspace must be used within a WorkspaceProvider.");
   }
-
   return ctx;
 }

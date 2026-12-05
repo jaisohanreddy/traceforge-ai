@@ -1,12 +1,13 @@
-import type { ReactNode } from "react";
+import type { HTMLAttributes, ReactNode } from "react";
 
-interface CardProps {
+interface CardProps extends HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
-  className?: string;
 }
 
-export function Card({ children, className = "" }: CardProps) {
+export function Card({ children, className = "", ...props }: CardProps) {
   return (
-    <div className={`surface-card rounded-xl ${className}`}>{children}</div>
+    <div className={`card ${className}`} {...props}>
+      {children}
+    </div>
   );
 }

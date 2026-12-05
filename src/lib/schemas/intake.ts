@@ -1,10 +1,16 @@
 import { z } from "zod";
 
-export const LOG_ACCEPTED_EXTENSIONS = [".log", ".txt"] as const;
+export const LOG_ACCEPTED_EXTENSIONS = [".log", ".txt", ".json", ".jsonl", ".ndjson"] as const;
 export const RUNBOOK_ACCEPTED_EXTENSIONS = [".md"] as const;
 
 export const MAX_LOG_SIZE_BYTES = 10 * 1024 * 1024;
 export const MAX_RUNBOOK_SIZE_BYTES = 5 * 1024 * 1024;
+
+/** Per-channel limits protect the browser tab from memory exhaustion. */
+export const MAX_LOG_FILES = 20;
+export const MAX_RUNBOOK_FILES = 50;
+export const MAX_TOTAL_LOG_BYTES = 50 * 1024 * 1024;
+export const MAX_TOTAL_RUNBOOK_BYTES = 20 * 1024 * 1024;
 
 export const ArtifactKindSchema = z.enum(["system-log", "markdown-runbook"]);
 export const ArtifactUploadStatusSchema = z.enum(["ready"]);
@@ -16,6 +22,9 @@ export const INTAKE_CONFIG = {
     acceptAttribute: LOG_ACCEPTED_EXTENSIONS.join(","),
     maxSizeBytes: MAX_LOG_SIZE_BYTES,
     maxSizeLabel: "10 MB",
+    maxFiles: MAX_LOG_FILES,
+    maxTotalBytes: MAX_TOTAL_LOG_BYTES,
+    maxTotalLabel: "50 MB",
   },
   "markdown-runbook": {
     label: "Markdown Runbooks",
@@ -23,6 +32,9 @@ export const INTAKE_CONFIG = {
     acceptAttribute: RUNBOOK_ACCEPTED_EXTENSIONS.join(","),
     maxSizeBytes: MAX_RUNBOOK_SIZE_BYTES,
     maxSizeLabel: "5 MB",
+    maxFiles: MAX_RUNBOOK_FILES,
+    maxTotalBytes: MAX_TOTAL_RUNBOOK_BYTES,
+    maxTotalLabel: "20 MB",
   },
 } as const;
 
@@ -41,13 +53,6 @@ const DISALLOWED_MIME_TYPES = new Set([
   "application/x-tar",
   "application/x-msdownload",
   "application/x-executable",
-]);
-
-export const IncidentSeveritySchema = z.enum([
-  "low",
-  "medium",
-  "high",
-  "critical",
 ]);
 
 export function hasValidFileName(
@@ -86,6 +91,7 @@ export function createFileCandidateSchema(
       .string()
       .trim()
       .min(1, "File name cannot be empty.")
+      .max(255, "File name is too long.")
       .refine(
         (name) => hasValidFileName(name, config.acceptedExtensions),
         `Unsupported file format. Accepted extensions: ${acceptedText}.`,
@@ -107,10 +113,6 @@ export function createFileCandidateSchema(
   });
 }
 
-export const LogFileCandidateSchema = createFileCandidateSchema("system-log");
-export const RunbookFileCandidateSchema =
-  createFileCandidateSchema("markdown-runbook");
-
 const FileInstanceSchema = z.custom<File>(
   (val) => typeof File !== "undefined" && val instanceof File,
   "Expected a valid browser File object.",
@@ -130,37 +132,4 @@ export const IngestedArtifactSchema = z.object({
   contentHash: z.string().min(1),
   status: ArtifactUploadStatusSchema,
   uploadedAt: z.string().datetime(),
-});
-
-export const PreparedArtifactRecordSchema = z.object({
-  id: z.string().min(1),
-  kind: ArtifactKindSchema,
-  name: z.string().min(1),
-  extension: z.string().min(1),
-  sizeBytes: z.number().int().positive(),
-  lineCount: z.number().int().positive(),
-  characterCount: z.number().int().positive(),
-  contentHash: z.string().min(1),
-  content: z.string().min(1),
-});
-
-export const PreparedIngestionPayloadSchema = z.object({
-  logs: z.array(PreparedArtifactRecordSchema),
-  runbooks: z.array(PreparedArtifactRecordSchema),
-  preparedAt: z.string().datetime(),
-});
-
-/**
- * Contract reserved for the AI Incident Triage Engine phase.
- * No synthetic incidents are generated during foundation initialization.
- */
-export const IncidentCardSchema = z.object({
-  id: z.string().min(1),
-  title: z.string().min(1),
-  severity: IncidentSeveritySchema,
-  service: z.string().min(1),
-  summary: z.string().min(1),
-  matchedRunbook: z.string().optional(),
-  status: z.enum(["open", "investigating", "mitigated"]),
-  createdAt: z.string().datetime(),
 });

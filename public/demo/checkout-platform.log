@@ -1,0 +1,22 @@
+2026-12-05T09:58:12Z INFO service=checkout request completed status=200 latency_ms=142
+2026-12-05T09:59:40Z WARN service=database connection pool utilisation at 92% pool=orders-primary
+2026-12-05T09:59:58Z WARN service=database connection pool utilisation at 98% pool=orders-primary
+2026-12-05T10:00:02Z ERROR service=database connection pool exhausted pool=orders-primary waiting_clients=48
+2026-12-05T10:00:03Z ERROR service=orders query failed: connection pool exhausted request_id=7f3a9c21
+2026-12-05T10:00:04Z ERROR service=orders query failed: connection pool exhausted request_id=b81e44d0
+2026-12-05T10:00:06Z ERROR service=orders query failed: connection pool exhausted request_id=c02f9e17
+    at OrdersRepository.find (orders/repository.ts:88)
+    at CheckoutHandler.submit (checkout/handler.ts:41)
+2026-12-05T10:00:41Z ERROR service=database connection pool exhausted pool=orders-primary waiting_clients=63
+2026-12-05T10:01:30Z ERROR service=checkout upstream orders timed out after 5000ms request_id=e91d07aa
+2026-12-05T10:01:44Z ERROR service=checkout upstream orders timed out after 5000ms request_id=03bb6f12
+2026-12-05T10:02:15Z WARN service=checkout circuit breaker opened for upstream=orders
+2026-12-05T10:04:50Z INFO service=database connection pool utilisation at 71% pool=orders-primary
+2026-12-05T10:06:10Z INFO service=database connection pool utilisation at 41% pool=orders-primary
+2026-12-05T10:06:12Z INFO service=checkout circuit breaker closed for upstream=orders
+2026-12-05T12:30:00Z INFO service=auth signing key rotation scheduled kid=2026-12-rotation
+2026-12-05T14:20:05Z CRITICAL service=auth token signing key unavailable kid=2026-12-rotation
+2026-12-05T14:20:06Z ERROR service=auth failed to issue session token: signing key unavailable
+2026-12-05T14:20:09Z ERROR service=auth failed to issue session token: signing key unavailable
+2026-12-05T14:20:15Z ERROR service=auth failed to issue session token: signing key unavailable
+2026-12-05T14:21:02Z WARN service=frontend login attempts failing for 12% of users

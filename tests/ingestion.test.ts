@@ -1,13 +1,13 @@
 import { test } from "vitest";
 import assert from "node:assert/strict";
+import { ingestFiles } from "../src/lib/ingestion";
 import {
-  ingestFiles,
-  prepareIngestionPayload,
-} from "../src/lib/ingestion";
-import {
+  MAX_LOG_FILES,
   MAX_LOG_SIZE_BYTES,
   MAX_RUNBOOK_SIZE_BYTES,
+  MAX_TOTAL_LOG_BYTES,
 } from "../src/lib/schemas/intake";
+import type { IngestedArtifact } from "../src/types/incident";
 
 function makeFile(
   content: string | Uint8Array,
@@ -54,7 +54,7 @@ test("accepts valid .log and .txt files and retains File + normalized content", 
   assert.equal(second.file, txtFile);
 });
 
-test("accepts valid .md runbook files and prepares backend payload", async () => {
+test("accepts valid .md runbook files", async () => {
   const logFile = makeFile("ERROR db timeout\n", "api.log");
   const mdFile = makeFile(
     "# DB Timeout Runbook\n\n1. Inspect connection pool.\n2. Restart read replica.\n",
@@ -72,15 +72,10 @@ test("accepts valid .md runbook files and prepares backend payload", async () =>
   assert.equal(runbookResult.added[0]?.lineCount, 4);
   assert.equal(runbookResult.added[0]?.file, mdFile);
 
-  const payload = prepareIngestionPayload(logResult.added, runbookResult.added);
-  assert.equal(payload.logs.length, 1);
-  assert.equal(payload.runbooks.length, 1);
-  assert.equal(payload.logs[0]?.name, "api.log");
-  assert.equal(payload.runbooks[0]?.content, "# DB Timeout Runbook\n\n1. Inspect connection pool.\n2. Restart read replica.\n");
 });
 
 test("rejects invalid extensions, dotfiles, oversized files, and binary/malformed inputs", async () => {
-  const badLogExt = makeFile('{"msg":"ok"}', "events.json", "application/json");
+  const badLogExt = makeFile("a,b\n1,2", "events.csv", "text/csv");
   const badRunbookExt = makeFile("# Runbook", "guide.markdown", "text/markdown");
   const dotfileLog = makeFile("hello", ".log");
   const binaryAsLog = makeFile(new Uint8Array([0x41, 0x00, 0x42]), "evil.log");
@@ -108,7 +103,7 @@ test("rejects invalid extensions, dotfiles, oversized files, and binary/malforme
   );
   assert.equal(logRes.added.length, 0);
   assert.equal(logRes.errors.length, 5);
-  assert.match(logRes.errors[0]!, /Accepted extensions: \.log, \.txt/);
+  assert.match(logRes.errors[0]!, /Accepted extensions: \.log, \.txt, \.json, \.jsonl, \.ndjson/);
   assert.match(logRes.errors[1]!, /Unsupported file format/);
   assert.match(logRes.errors[2]!, /Binary content detected/);
   assert.match(logRes.errors[3]!, /Binary or non-text MIME/);
@@ -193,4 +188,49 @@ test("still rejects other control characters after ANSI stripping", async () => 
 
   assert.equal(result.added.length, 0);
   assert.match(result.errors[0]!, /control characters/);
+});
+
+test("accepts JSON and JSON-lines logs such as Google Cloud Logging exports", async () => {
+  const exportFile = makeFile('[{"logName":"projects/p/logs/x","severity":"ERROR","textPayload":"boom"}]', "export.json", "application/json");
+  const linesFile = makeFile('{"level":"error","msg":"boom"}\n', "app.jsonl", "application/x-ndjson");
+  const result = await ingestFiles("system-log", [exportFile, linesFile], []);
+
+  assert.equal(result.errors.length, 0);
+  assert.deepEqual(result.added.map((item) => item.extension), [".json", ".jsonl"]);
+});
+
+function stagedArtifact(index: number, sizeBytes: number): IngestedArtifact {
+  return {
+    id: `staged-${index}`,
+    kind: "system-log",
+    file: makeFile("x", `staged-${index}.log`),
+    name: `staged-${index}.log`,
+    sizeBytes,
+    mimeType: "text/plain",
+    extension: ".log",
+    content: "x",
+    lineCount: 1,
+    characterCount: 1,
+    contentHash: `hash-${index}`,
+    status: "ready",
+    uploadedAt: new Date(0).toISOString(),
+  };
+}
+
+test("enforces the per-channel file count limit", async () => {
+  const existing = Array.from({ length: MAX_LOG_FILES }, (_, index) => stagedArtifact(index, 10));
+  const result = await ingestFiles("system-log", [makeFile("ERROR x\n", "one-more.log")], existing);
+
+  assert.equal(result.added.length, 0);
+  assert.match(result.errors[0]!, /File limit reached — at most 20 files/);
+});
+
+test("enforces the per-channel aggregate size limit within a single batch", async () => {
+  const nearlyFull = [stagedArtifact(0, MAX_TOTAL_LOG_BYTES - 10)];
+  const fits = makeFile("ERROR a\n", "fits.log");
+  const overflow = makeFile("ERROR overflow\n", "overflow.log");
+  const result = await ingestFiles("system-log", [fits, overflow], nearlyFull);
+
+  assert.deepEqual(result.added.map((item) => item.name), ["fits.log"]);
+  assert.match(result.errors[0]!, /overflow\.log: Adding this file would exceed the 50 MB total/);
 });

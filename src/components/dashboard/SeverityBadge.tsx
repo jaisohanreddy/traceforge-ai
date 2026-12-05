@@ -1,55 +1,46 @@
-import type { IncidentSeverity } from "@/types/incident";
+import type { IncidentSeverityLevel } from "@/types/incident";
+import type { LogSeverity } from "@/lib/analysis/parser";
 
-interface SeverityBadgeProps {
-  severity: IncidentSeverity;
-  className?: string;
-}
-
-const SEVERITY_STYLES: Record<
-  IncidentSeverity,
-  { label: string; dot: string; container: string }
-> = {
-  low: {
-    label: "Low",
-    dot: "bg-[#3A7D5C]",
-    container:
-      "bg-[var(--pastel-sage-bg)] border-[var(--pastel-sage-border)] text-[var(--pastel-sage-ink)]",
-  },
-  medium: {
-    label: "Medium",
-    dot: "bg-[#3C76B1]",
-    container:
-      "bg-[var(--pastel-blue-bg)] border-[var(--pastel-blue-border)] text-[var(--pastel-blue-ink)]",
-  },
-  high: {
-    label: "High",
-    dot: "bg-[#6D56B3]",
-    container:
-      "bg-[var(--pastel-lavender-bg)] border-[var(--pastel-lavender-border)] text-[var(--pastel-lavender-ink)]",
-  },
-  critical: {
-    label: "Critical",
-    dot: "bg-[#B85738]",
-    container:
-      "bg-[var(--pastel-peach-bg)] border-[var(--pastel-peach-border)] text-[var(--pastel-peach-ink)]",
-  },
+const INCIDENT_STYLES: Record<IncidentSeverityLevel, { label: string; className: string }> = {
+  critical: { label: "Critical", className: "border-sev-critical-line bg-sev-critical-bg text-sev-critical" },
+  high: { label: "High", className: "border-sev-high-line bg-sev-high-bg text-sev-high" },
+  medium: { label: "Medium", className: "border-sev-medium-line bg-sev-medium-bg text-sev-medium" },
+  low: { label: "Low", className: "border-sev-low-line bg-sev-low-bg text-sev-low" },
 };
 
 export function SeverityBadge({
   severity,
   className = "",
-}: SeverityBadgeProps) {
-  const style = SEVERITY_STYLES[severity];
-
+}: {
+  severity: IncidentSeverityLevel;
+  className?: string;
+}) {
+  const style = INCIDENT_STYLES[severity];
   return (
     <span
-      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-medium tracking-tight ${style.container} ${className}`}
+      className={`inline-flex items-center gap-1.5 rounded-md border px-2 py-0.5 text-xs font-semibold ${style.className} ${className}`}
     >
-      <span
-        className={`h-1.5 w-1.5 rounded-sm ${style.dot}`}
-        aria-hidden="true"
-      />
-      <span>{style.label}</span>
+      <span className="h-1.5 w-1.5 rounded-full bg-current" aria-hidden="true" />
+      {style.label}
+      <span className="sr-only"> severity</span>
+    </span>
+  );
+}
+
+const LEVEL_STYLES: Record<LogSeverity, string> = {
+  critical: "text-sev-critical",
+  error: "text-sev-critical",
+  warn: "text-sev-high",
+  info: "text-sev-medium",
+  debug: "text-fg-muted",
+  unknown: "text-fg-muted",
+};
+
+/** Compact log-level label (text, not colour alone, carries the meaning). */
+export function LogLevelLabel({ level }: { level: LogSeverity }) {
+  return (
+    <span className={`font-mono text-[0.6875rem] font-semibold uppercase ${LEVEL_STYLES[level]}`}>
+      {level === "unknown" ? "no level" : level}
     </span>
   );
 }

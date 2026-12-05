@@ -1,0 +1,117 @@
+[
+  {
+    "insertId": "1x9f0000",
+    "logName": "projects/traceforge-demo/logs/run.googleapis.com%2Frequests",
+    "resource": {
+      "type": "cloud_run_revision",
+      "labels": {
+        "service_name": "api-gateway",
+        "location": "europe-west1",
+        "revision_name": "api-gateway-00042-kip"
+      }
+    },
+    "timestamp": "2026-12-05T10:00:20.114Z",
+    "severity": "INFO",
+    "httpRequest": {
+      "requestMethod": "GET",
+      "requestUrl": "/api/cart",
+      "status": 200,
+      "latency": "0.081s"
+    }
+  },
+  {
+    "insertId": "1x9f0001",
+    "logName": "projects/traceforge-demo/logs/run.googleapis.com%2Frequests",
+    "resource": {
+      "type": "cloud_run_revision",
+      "labels": {
+        "service_name": "api-gateway",
+        "location": "europe-west1",
+        "revision_name": "api-gateway-00042-kip"
+      }
+    },
+    "timestamp": "2026-12-05T10:00:35.902Z",
+    "severity": "ERROR",
+    "httpRequest": {
+      "requestMethod": "POST",
+      "requestUrl": "/api/checkout",
+      "status": 503,
+      "latency": "5.002s"
+    }
+  },
+  {
+    "insertId": "1x9f0002",
+    "logName": "projects/traceforge-demo/logs/run.googleapis.com%2Frequests",
+    "resource": {
+      "type": "cloud_run_revision",
+      "labels": {
+        "service_name": "api-gateway",
+        "location": "europe-west1",
+        "revision_name": "api-gateway-00042-kip"
+      }
+    },
+    "timestamp": "2026-12-05T10:00:51.377Z",
+    "severity": "ERROR",
+    "textPayload": "upstream connect error: orders service connection timeout after 5000ms"
+  },
+  {
+    "insertId": "1x9f0003",
+    "logName": "projects/traceforge-demo/logs/run.googleapis.com%2Frequests",
+    "resource": {
+      "type": "cloud_run_revision",
+      "labels": {
+        "service_name": "api-gateway",
+        "location": "europe-west1",
+        "revision_name": "api-gateway-00042-kip"
+      }
+    },
+    "timestamp": "2026-12-05T10:01:12.640Z",
+    "severity": "ERROR",
+    "httpRequest": {
+      "requestMethod": "POST",
+      "requestUrl": "/api/checkout",
+      "status": 503,
+      "latency": "5.001s"
+    }
+  },
+  {
+    "insertId": "1x9f0004",
+    "logName": "projects/traceforge-demo/logs/run.googleapis.com%2Frequests",
+    "resource": {
+      "type": "cloud_run_revision",
+      "labels": {
+        "service_name": "api-gateway",
+        "location": "europe-west1",
+        "revision_name": "api-gateway-00042-kip"
+      }
+    },
+    "timestamp": "2026-12-05T10:01:48.205Z",
+    "severity": "ERROR",
+    "httpRequest": {
+      "requestMethod": "POST",
+      "requestUrl": "/api/checkout",
+      "status": 503,
+      "latency": "5.004s"
+    }
+  },
+  {
+    "insertId": "1x9f0005",
+    "logName": "projects/traceforge-demo/logs/run.googleapis.com%2Frequests",
+    "resource": {
+      "type": "cloud_run_revision",
+      "labels": {
+        "service_name": "api-gateway",
+        "location": "europe-west1",
+        "revision_name": "api-gateway-00042-kip"
+      }
+    },
+    "timestamp": "2026-12-05T10:05:03.018Z",
+    "severity": "INFO",
+    "httpRequest": {
+      "requestMethod": "POST",
+      "requestUrl": "/api/checkout",
+      "status": 200,
+      "latency": "0.233s"
+    }
+  }
+]

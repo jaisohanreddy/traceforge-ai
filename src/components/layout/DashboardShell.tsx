@@ -42,27 +42,27 @@ export function DashboardShell({ children }: DashboardShellProps) {
   }, []);
 
   return (
-    <div className="min-h-dvh bg-[var(--bg-workspace)] text-[var(--text-primary)] lg:grid lg:grid-cols-[248px_minmax(0,1fr)]">
+    <div className="min-h-dvh text-fg lg:grid lg:grid-cols-[256px_minmax(0,1fr)]">
       <a href="#main-content" className="skip-link">
         Skip to content
       </a>
 
-      {/* Desktop Light Sidebar */}
+      {/* Desktop sidebar */}
       <aside
         aria-label="Primary sidebar"
-        className="hidden border-r border-[var(--border-hairline)] bg-[var(--bg-sidebar)] lg:sticky lg:top-0 lg:block lg:h-dvh"
+        className="hidden border-r border-line bg-sidebar lg:sticky lg:top-0 lg:block lg:h-dvh"
       >
         <Sidebar />
       </aside>
 
       {/* Mobile Header + Native Modal Navigation Drawer */}
       <div className="flex min-w-0 flex-col">
-        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[var(--border-hairline)] bg-white/95 px-4 py-3 backdrop-blur-sm lg:hidden">
+        <header className="sticky top-0 z-30 flex items-center justify-between border-b border-line bg-sidebar/95 px-4 py-3 backdrop-blur-sm lg:hidden">
           <Link href="/" className="flex items-center gap-2.5">
-            <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] text-[var(--text-primary)]">
+            <span className="flex h-7 w-7 items-center justify-center rounded-lg border border-line-strong bg-accent-soft text-accent">
               <LayersOutlineIcon className="h-4 w-4" />
             </span>
-            <span className="text-[13px] font-semibold tracking-[0.04em] text-[var(--text-primary)]">
+            <span className="text-[13px] font-semibold tracking-[0.06em] text-fg">
               TRACEFORGE AI
             </span>
           </Link>
@@ -73,7 +73,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
             aria-label="Open navigation menu"
             aria-expanded={drawerOpen}
             aria-controls="mobile-nav-drawer"
-            className="inline-flex h-9 w-9 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-white text-[var(--text-primary)] transition-colors hover:bg-[var(--bg-sidebar)]"
+            className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-line-strong bg-raised text-fg transition-colors hover:bg-hover"
           >
             <MenuOutlineIcon className="h-4 w-4" />
           </button>
@@ -88,11 +88,11 @@ export function DashboardShell({ children }: DashboardShellProps) {
               closeDrawer();
             }
           }}
-          className="m-0 h-dvh max-h-none w-72 max-w-[82vw] border-r border-[var(--border-hairline)] bg-[var(--bg-sidebar)] p-0 backdrop:bg-black/20 lg:hidden"
+          className="m-0 h-dvh max-h-none w-72 max-w-[85vw] border-r border-line bg-sidebar p-0 text-fg backdrop:bg-black/60 lg:hidden"
         >
           <div className="flex h-full flex-col">
-            <div className="flex items-center justify-between border-b border-[var(--border-hairline)] px-4 py-3">
-              <span className="text-xs font-semibold tracking-[0.04em] text-[var(--text-muted)] uppercase">
+            <div className="flex items-center justify-between border-b border-line px-4 py-3">
+              <span className="eyebrow">
                 Navigation
               </span>
               <button
@@ -100,7 +100,7 @@ export function DashboardShell({ children }: DashboardShellProps) {
                 onClick={closeDrawer}
                 aria-label="Close navigation menu"
                 autoFocus
-                className="inline-flex h-8 w-8 items-center justify-center rounded-lg border border-[var(--border-hairline)] bg-white text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+                className="inline-flex h-10 w-10 items-center justify-center rounded-lg border border-line-strong bg-raised text-fg hover:bg-hover"
               >
                 <CloseOutlineIcon className="h-4 w-4" />
               </button>
@@ -111,11 +111,11 @@ export function DashboardShell({ children }: DashboardShellProps) {
           </div>
         </dialog>
 
-        {/* White Main Workspace */}
+        {/* Main workspace */}
         <main
           id="main-content"
           tabIndex={-1}
-          className="min-w-0 flex-1 bg-[var(--bg-workspace)] px-5 py-8 sm:px-8 lg:px-12 lg:py-10"
+          className="min-w-0 flex-1 px-5 py-8 focus:outline-none sm:px-8 lg:px-12 lg:py-10"
         >
           <div className="mx-auto w-full max-w-6xl">{children}</div>
         </main>

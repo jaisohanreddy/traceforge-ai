@@ -2,14 +2,10 @@ import { stripAnsi } from "./ansi";
 import { getFileExtension } from "./format";
 import {
   createFileCandidateSchema,
+  INTAKE_CONFIG,
   IngestedArtifactSchema,
-  PreparedIngestionPayloadSchema,
 } from "./schemas/intake";
-import type {
-  ArtifactKind,
-  IngestedArtifact,
-  PreparedIngestionPayload,
-} from "../types/incident";
+import type { ArtifactKind, IngestedArtifact } from "../types/incident";
 
 export interface IngestionBatchResult {
   added: IngestedArtifact[];
@@ -169,6 +165,9 @@ export async function ingestFiles(
 ): Promise<IngestionBatchResult> {
   const candidateFiles = Array.from(files);
   const candidateSchema = createFileCandidateSchema(kind);
+  const limits = INTAKE_CONFIG[kind];
+  let stagedCount = existingArtifacts.length;
+  let stagedBytes = existingArtifacts.reduce((sum, item) => sum + item.sizeBytes, 0);
   const added: IngestedArtifact[] = [];
   const errors: string[] = [];
 
@@ -198,6 +197,19 @@ export async function ingestFiles(
       const message = parsed.error.issues[0]?.message ?? "Invalid file.";
       const displayName = file.name.trim() || "(unnamed file)";
       errors.push(`${displayName}: ${message}`);
+      continue;
+    }
+
+    if (stagedCount >= limits.maxFiles) {
+      errors.push(
+        `${parsed.data.name}: File limit reached — at most ${limits.maxFiles} files can be staged in ${limits.label}.`,
+      );
+      continue;
+    }
+    if (stagedBytes + parsed.data.sizeBytes > limits.maxTotalBytes) {
+      errors.push(
+        `${parsed.data.name}: Adding this file would exceed the ${limits.maxTotalLabel} total for ${limits.label}.`,
+      );
       continue;
     }
 
@@ -248,31 +260,11 @@ export async function ingestFiles(
 
     seenNames.add(normalizedName);
     seenHashes.set(contentKey, validated.data.name);
+    stagedCount += 1;
+    stagedBytes += validated.data.sizeBytes;
     added.push(validated.data);
   }
 
   return { added, errors };
 }
 
-export function prepareIngestionPayload(
-  logFiles: readonly IngestedArtifact[],
-  runbooks: readonly IngestedArtifact[],
-): PreparedIngestionPayload {
-  const toRecord = (artifact: IngestedArtifact) => ({
-    id: artifact.id,
-    kind: artifact.kind,
-    name: artifact.name,
-    extension: artifact.extension,
-    sizeBytes: artifact.sizeBytes,
-    lineCount: artifact.lineCount,
-    characterCount: artifact.characterCount,
-    contentHash: artifact.contentHash,
-    content: artifact.content,
-  });
-
-  return PreparedIngestionPayloadSchema.parse({
-    logs: logFiles.map(toRecord),
-    runbooks: runbooks.map(toRecord),
-    preparedAt: new Date().toISOString(),
-  });
-}

@@ -6,7 +6,7 @@ import { IncidentReportSchema, REPORT_SCHEMA_VERSION } from "@/lib/analysis/repo
 
 const NOW = new Date("2026-12-05T12:00:00Z");
 const demo = (name: string) =>
-  readFileSync(fileURLToPath(new URL(`../../demo-data/${name}`, import.meta.url)), "utf8");
+  readFileSync(fileURLToPath(new URL(`../../public/demo/${name}`, import.meta.url)), "utf8");
 
 const PAYMENTS_LOG = [
   "2026-12-05T10:00:00Z ERROR service=payments database connection timeout",

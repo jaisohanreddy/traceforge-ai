@@ -1,42 +1,27 @@
-import { IncidentOverviewPanel } from "@/components/dashboard/IncidentOverviewPanel";
+import { AnalysisConsole } from "@/components/dashboard/AnalysisConsole";
+import { IncidentResults } from "@/components/dashboard/IncidentResults";
+import { StagedEvidenceView } from "@/components/dashboard/StagedEvidenceView";
 import { UploadSection } from "@/components/upload/UploadSection";
 
 export default function OverviewPage() {
   return (
     <div className="space-y-12">
-      {/* Editorial Investigation Masthead */}
-      <header className="flex flex-col justify-between gap-5 border-b border-[var(--border-hairline)] pb-7 sm:flex-row sm:items-end">
-        <div className="max-w-[60ch]">
-          <p className="text-[0.6875rem] font-medium tracking-[0.08em] text-[var(--text-muted)] uppercase">
-            TRACEFORGE AI · Investigation Workspace
-          </p>
-          <h1 className="font-editorial mt-2 text-[clamp(1.75rem,1.25rem+1.5vw,2.25rem)] leading-[1.15] font-normal tracking-[-0.02em] text-[var(--text-primary)]">
-            Incident Triage &amp; Root-Cause Studio
-          </h1>
-          <p className="text-pretty-prose mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
-            From noisy logs to actionable intelligence. Stage raw telemetry and
-            Markdown runbooks to prepare evidence for investigation.
-          </p>
-        </div>
-
-        <div className="flex flex-wrap items-center gap-2 self-start sm:self-end">
-          <span className="inline-flex items-center gap-2 rounded-md border border-[var(--border-hairline)] bg-[var(--bg-sidebar)] px-3 py-1.5 text-xs font-medium text-[var(--text-secondary)]">
-            <span
-              className="h-1.5 w-1.5 rounded-sm bg-[#6E6B64]"
-              aria-hidden="true"
-            />
-            Engine: Standby
-          </span>
-        </div>
+      <header className="max-w-3xl">
+        <p className="eyebrow">TRACEFORGE AI · Incident triage workspace</p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-fg sm:text-4xl">
+          From noisy logs to cited, actionable incidents
+        </h1>
+        <p className="mt-3 text-sm leading-relaxed text-fg-2 sm:text-base">
+          Stage system logs and Markdown runbooks. A deterministic engine parses events, detects
+          anomalies, correlates them across services in time, and matches your runbooks, with every
+          finding cited to an exact file and line. Files never leave this browser.
+        </p>
       </header>
 
-      {/* Investigation Readiness, Pipeline Preview, Staged Evidence & Empty State */}
-      <IncidentOverviewPanel />
-
-      {/* Preserved Log & Runbook Upload Channels */}
-      <div className="border-t border-[var(--border-hairline)] pt-10">
-        <UploadSection />
-      </div>
+      <AnalysisConsole />
+      <IncidentResults />
+      <UploadSection />
+      <StagedEvidenceView />
     </div>
   );
 }
