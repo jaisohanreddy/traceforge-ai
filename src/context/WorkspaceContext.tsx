@@ -10,6 +10,7 @@ import {
   type ReactNode,
 } from "react";
 import { runAnalysis as runAnalysisInWorker } from "@/lib/analysis/run-analysis";
+import type { AnalysisProgressEvent, AnalysisStageId } from "@/lib/analysis/stages";
 import { fetchDemoFiles } from "@/lib/demo";
 import { ingestFiles, type IngestionBatchResult } from "@/lib/ingestion";
 import type {
@@ -19,15 +20,21 @@ import type {
   IngestedArtifact,
 } from "@/types/incident";
 
+/** Progress assembled only from events the engine actually reported. */
+export interface StageProgress {
+  completed: Partial<Record<AnalysisStageId, { elapsedMs: number; detail?: string }>>;
+  running: { stage: AnalysisStageId; fraction?: number; detail?: string } | null;
+}
+
 export type AnalysisState =
   | { status: "idle" }
-  | { status: "running" }
-  | { status: "error"; message: string };
+  | { status: "running"; progress: StageProgress }
+  /** `progress` holds the stages reported before the failure, when any ran. */
+  | { status: "error"; message: string; progress?: StageProgress };
 
 export interface DemoLoadResult {
   added: number;
   errors: string[];
-  report: IncidentReport | null;
 }
 
 interface WorkspaceContextValue {
@@ -37,22 +44,45 @@ interface WorkspaceContextValue {
   report: IncidentReport | null;
   incidents: Incident[];
   analysis: AnalysisState;
+  /** Progress of the most recent successful run, kept so the UI can show real timings. */
+  lastProgress: StageProgress | null;
   addArtifacts: (kind: ArtifactKind, files: FileList | readonly File[]) => Promise<IngestionBatchResult>;
+  /** Validates `file` first; the old file is only replaced if the new one is accepted. */
+  replaceArtifact: (kind: ArtifactKind, id: string, file: File) => Promise<IngestionBatchResult>;
   removeArtifact: (kind: ArtifactKind, id: string) => void;
   clearArtifacts: (kind: ArtifactKind) => void;
+  /** Removes every file and the report, to start a new analysis. */
+  resetWorkspace: () => void;
+  /** Starts analysis; a second call while one is running returns the same run. */
   runAnalysis: () => Promise<IncidentReport | null>;
-  loadDemoScenario: () => Promise<DemoLoadResult>;
+  /** Stops waiting for the current run; its result will be discarded. */
+  cancelAnalysis: () => void;
+  /** Stages the bundled demo logs and runbooks through normal validation. */
+  loadDemoFiles: () => Promise<DemoLoadResult>;
   /** Lines of an uploaded file (1-based line N is index N-1), for citation previews. */
   getSourceLines: (fileName: string) => readonly string[] | null;
 }
 
 const WorkspaceContext = createContext<WorkspaceContextValue | null>(null);
 
+const EMPTY_PROGRESS: StageProgress = { completed: {}, running: null };
+
+function applyProgress(progress: StageProgress, event: AnalysisProgressEvent): StageProgress {
+  if (event.status === "done") {
+    return {
+      completed: { ...progress.completed, [event.stage]: { elapsedMs: event.elapsedMs, detail: event.detail } },
+      running: progress.running?.stage === event.stage ? null : progress.running,
+    };
+  }
+  return { ...progress, running: { stage: event.stage, fraction: event.fraction, detail: event.detail } };
+}
+
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [logFiles, setLogFiles] = useState<IngestedArtifact[]>([]);
   const [runbooks, setRunbooks] = useState<IngestedArtifact[]>([]);
   const [report, setReport] = useState<IncidentReport | null>(null);
   const [analysis, setAnalysis] = useState<AnalysisState>({ status: "idle" });
+  const [lastProgress, setLastProgress] = useState<StageProgress | null>(null);
 
   // Refs hold the authoritative artifact lists so async operations never read
   // stale state; React state mirrors them for rendering.
@@ -65,9 +95,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     "system-log": Promise.resolve(),
     "markdown-runbook": Promise.resolve(),
   });
-  // Incremented whenever inputs change; a running analysis whose inputs
-  // changed underneath it is discarded instead of showing a stale report.
+  // Incremented whenever inputs change (or a run is cancelled); a running
+  // analysis whose inputs changed underneath it is discarded instead of
+  // showing a stale report.
   const inputsVersionRef = useRef(0);
+  const inFlightRef = useRef<Promise<IncidentReport | null> | null>(null);
+  const runCounterRef = useRef(0);
   const linesCacheRef = useRef(new Map<string, readonly string[]>());
 
   const commit = useCallback((kind: ArtifactKind, next: IngestedArtifact[]) => {
@@ -75,24 +108,47 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (kind === "system-log") setLogFiles(next);
     else setRunbooks(next);
     inputsVersionRef.current += 1;
+    inFlightRef.current = null;
     setReport(null);
+    setLastProgress(null);
     setAnalysis({ status: "idle" });
+  }, []);
+
+  const enqueue = useCallback((kind: ArtifactKind, work: () => Promise<IngestionBatchResult>) => {
+    const task = ingestionQueueRef.current[kind].then(work);
+    ingestionQueueRef.current[kind] = task.catch(() => undefined);
+    return task;
   }, []);
 
   const addArtifacts = useCallback(
     (kind: ArtifactKind, files: FileList | readonly File[]) => {
       const snapshot = Array.from(files);
-      const task = ingestionQueueRef.current[kind].then(async () => {
+      return enqueue(kind, async () => {
         const result = await ingestFiles(kind, snapshot, artifactsRef.current[kind]);
         if (result.added.length > 0) {
-          commit(kind, [...result.added, ...artifactsRef.current[kind]]);
+          commit(kind, [...artifactsRef.current[kind], ...result.added]);
         }
         return result;
       });
-      ingestionQueueRef.current[kind] = task.catch(() => undefined);
-      return task;
     },
-    [commit],
+    [commit, enqueue],
+  );
+
+  const replaceArtifact = useCallback(
+    (kind: ArtifactKind, id: string, file: File) =>
+      enqueue(kind, async () => {
+        const current = artifactsRef.current[kind];
+        // Validate against the other files only, so a newer version of the
+        // same file name is accepted as a replacement.
+        const result = await ingestFiles(kind, [file], current.filter((item) => item.id !== id));
+        const replacement = result.added[0];
+        if (replacement && current.some((item) => item.id === id)) {
+          linesCacheRef.current.delete(id);
+          commit(kind, current.map((item) => (item.id === id ? replacement : item)));
+        }
+        return result;
+      }),
+    [commit, enqueue],
   );
 
   const removeArtifact = useCallback(
@@ -111,37 +167,71 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     [commit],
   );
 
-  const runAnalysis = useCallback(async (): Promise<IncidentReport | null> => {
+  const resetWorkspace = useCallback(() => {
+    linesCacheRef.current.clear();
+    commit("system-log", []);
+    commit("markdown-runbook", []);
+  }, [commit]);
+
+  const runAnalysis = useCallback((): Promise<IncidentReport | null> => {
+    if (inFlightRef.current) return inFlightRef.current;
     const logs = artifactsRef.current["system-log"];
-    if (logs.length === 0) return null;
+    if (logs.length === 0) return Promise.resolve(null);
 
     const version = inputsVersionRef.current;
-    setAnalysis({ status: "running" });
-    try {
-      const result = await runAnalysisInWorker({
-        logs: logs.map(({ name, content, contentHash }) => ({ name, content, contentHash })),
-        runbooks: artifactsRef.current["markdown-runbook"].map(({ name, content, contentHash }) => ({
-          name,
-          content,
-          contentHash,
-        })),
-      });
-      if (version !== inputsVersionRef.current) return null;
-      setReport(result);
-      setAnalysis({ status: "idle" });
-      return result;
-    } catch (error) {
-      if (version === inputsVersionRef.current) {
-        setAnalysis({
-          status: "error",
-          message: error instanceof Error ? error.message : "Analysis failed.",
-        });
+    let progress = EMPTY_PROGRESS;
+    setLastProgress(null);
+    setAnalysis({ status: "running", progress });
+
+    const runId = (runCounterRef.current += 1);
+    const run = (async () => {
+      try {
+        const result = await runAnalysisInWorker(
+          {
+            logs: logs.map(({ name, content, contentHash }) => ({ name, content, contentHash })),
+            runbooks: artifactsRef.current["markdown-runbook"].map(({ name, content, contentHash }) => ({
+              name,
+              content,
+              contentHash,
+            })),
+          },
+          new Date(),
+          (event) => {
+            if (version !== inputsVersionRef.current) return;
+            progress = applyProgress(progress, event);
+            setAnalysis({ status: "running", progress });
+          },
+        );
+        if (version !== inputsVersionRef.current) return null;
+        setReport(result);
+        setLastProgress(progress);
+        setAnalysis({ status: "idle" });
+        return result;
+      } catch (error) {
+        if (version === inputsVersionRef.current) {
+          setAnalysis({
+            status: "error",
+            message: error instanceof Error ? error.message : "Analysis failed.",
+            progress,
+          });
+        }
+        return null;
+      } finally {
+        if (runCounterRef.current === runId) inFlightRef.current = null;
       }
-      return null;
-    }
+    })();
+    inFlightRef.current = run;
+    return run;
   }, []);
 
-  const loadDemoScenario = useCallback(async (): Promise<DemoLoadResult> => {
+  const cancelAnalysis = useCallback(() => {
+    if (!inFlightRef.current) return;
+    inputsVersionRef.current += 1;
+    inFlightRef.current = null;
+    setAnalysis({ status: "idle" });
+  }, []);
+
+  const loadDemoFiles = useCallback(async (): Promise<DemoLoadResult> => {
     const files = await fetchDemoFiles();
     const errors: string[] = [];
     let added = 0;
@@ -151,9 +241,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       added += result.added.length;
       errors.push(...result.errors);
     }
-    const analysed = await runAnalysis();
-    return { added, errors, report: analysed };
-  }, [addArtifacts, runAnalysis]);
+    return { added, errors };
+  }, [addArtifacts]);
 
   const getSourceLines = useCallback((fileName: string): readonly string[] | null => {
     const artifact = [...artifactsRef.current["system-log"], ...artifactsRef.current["markdown-runbook"]]
@@ -176,14 +265,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       report,
       incidents,
       analysis,
+      lastProgress,
       addArtifacts,
+      replaceArtifact,
       removeArtifact,
       clearArtifacts,
+      resetWorkspace,
       runAnalysis,
-      loadDemoScenario,
+      cancelAnalysis,
+      loadDemoFiles,
       getSourceLines,
     }),
-    [logFiles, runbooks, report, incidents, analysis, addArtifacts, removeArtifact, clearArtifacts, runAnalysis, loadDemoScenario, getSourceLines],
+    [
+      logFiles, runbooks, report, incidents, analysis, lastProgress, addArtifacts, replaceArtifact,
+      removeArtifact, clearArtifacts, resetWorkspace, runAnalysis, cancelAnalysis, loadDemoFiles, getSourceLines,
+    ],
   );
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;

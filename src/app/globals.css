@@ -1,75 +1,84 @@
 @import "tailwindcss";
 
 /*
- * TRACEFORGE design tokens: dark engineering workspace.
- * Every foreground/background pairing below meets WCAG 2.2 AA (>= 4.5:1 for
- * text, >= 3:1 for UI boundaries). Tokens become Tailwind utilities, e.g.
+ * TRACEFORGE design tokens: graphite investigation console.
+ *
+ * Neutral graphite surfaces, one muted steel-blue accent, desaturated
+ * severity colours. No glows, no neon. Every text/background pairing meets
+ * WCAG 2.2 AA (>= 4.5:1 text, >= 3:1 UI boundaries), enforced by
+ * tests/design-tokens.test.ts. Tokens become Tailwind utilities, e.g.
  * `bg-surface`, `text-fg-muted`, `border-line`.
  */
 @theme {
-  --color-canvas: #080c13;
-  --color-sidebar: #0b1019;
-  --color-surface: #101824;
-  --color-raised: #152031;
-  --color-inset: #0a1019;
-  --color-hover: #1a2738;
+  --color-canvas: #0c0d0f;
+  --color-sidebar: #0e0f12;
+  --color-surface: #121418;
+  --color-raised: #171a1f;
+  --color-inset: #0f1013;
+  --color-hover: #1d2127;
 
-  --color-line: #223043;
-  --color-line-strong: #5b708a;
+  --color-line: #23272e;
+  --color-line-strong: #636c78;
 
-  --color-fg: #edf3fb;
-  --color-fg-2: #b3c1d2;
-  --color-fg-muted: #8d9db2;
+  --color-fg: #e6e8eb;
+  --color-fg-2: #a9b0ba;
+  --color-fg-muted: #8d95a0;
 
-  --color-accent: #5ad8ff;
-  --color-accent-hover: #8be5ff;
-  --color-accent-ink: #04121b;
-  --color-accent-soft: #0e2a38;
+  --color-accent: #88aacd;
+  --color-accent-hover: #a1bdda;
+  --color-accent-ink: #0c0d0f;
+  --color-accent-soft: #18212b;
 
-  --color-sev-critical: #ff8095;
-  --color-sev-critical-bg: #2b1119;
-  --color-sev-critical-line: #6b2737;
-  --color-sev-high: #ffc46b;
-  --color-sev-high-bg: #2a1f0c;
-  --color-sev-high-line: #6b4f1d;
-  --color-sev-medium: #7cc9ff;
-  --color-sev-medium-bg: #0e2336;
-  --color-sev-medium-line: #22527a;
-  --color-sev-low: #6fe0b4;
-  --color-sev-low-bg: #0d2620;
-  --color-sev-low-line: #22594a;
-  --color-context: #c3a8ff;
-  --color-context-bg: #1d1733;
-  --color-context-line: #4a3a7a;
+  --color-sev-critical: #ea8a90;
+  --color-sev-critical-bg: #26161a;
+  --color-sev-critical-line: #5a2a31;
+  --color-sev-high: #dca46c;
+  --color-sev-high-bg: #251c12;
+  --color-sev-high-line: #5a4128;
+  --color-sev-medium: #cfbb72;
+  --color-sev-medium-bg: #221f12;
+  --color-sev-medium-line: #544a28;
+  --color-sev-low: #8fbf9f;
+  --color-sev-low-bg: #132019;
+  --color-sev-low-line: #2d4a37;
+  --color-context: #ada1d2;
+  --color-context-bg: #1c1a26;
+  --color-context-line: #3f3a5a;
 
-  --font-sans: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
-  --font-mono: "SF Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  --ease-out-soft: cubic-bezier(0.22, 1, 0.36, 1);
 
-  --animate-fade-up: fade-up 420ms cubic-bezier(0.2, 0.75, 0.25, 1) both;
-  --animate-fade-in: fade-in 300ms ease both;
-  --animate-pulse-dot: pulse-dot 1.6s ease-in-out infinite;
-  --animate-progress: progress 1.2s ease-in-out infinite;
+  --animate-enter: enter 320ms var(--ease-out-soft) both;
+  --animate-enter-tile: enter-tile 220ms var(--ease-out-soft) both;
+  --animate-fade-in: fade-in 240ms ease both;
 
-  @keyframes fade-up {
-    from { opacity: 0; transform: translateY(8px); }
-    to { opacity: 1; transform: translateY(0); }
+  @keyframes enter {
+    from { opacity: 0; transform: translateY(6px); }
+    to { opacity: 1; transform: none; }
+  }
+  @keyframes enter-tile {
+    from { opacity: 0; transform: translateY(3px) scale(0.985); }
+    to { opacity: 1; transform: none; }
   }
   @keyframes fade-in {
     from { opacity: 0; }
     to { opacity: 1; }
   }
-  @keyframes pulse-dot {
-    0%, 100% { opacity: 1; }
-    50% { opacity: 0.35; }
+  @keyframes sheen {
+    from { transform: translateX(-100%); }
+    to { transform: translateX(100%); }
   }
-  @keyframes progress {
-    0% { transform: translateX(-100%); }
-    100% { transform: translateX(250%); }
-  }
+}
+
+/* Fonts are self-hosted by next/font; these variables are set on <html>. */
+@theme inline {
+  --font-sans: var(--font-geist-sans), ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
 }
 
 :root {
   color-scheme: dark;
+  /* Lets <details> animate to their natural height where supported. */
+  interpolate-size: allow-keywords;
 }
 
 @layer base {
@@ -77,21 +86,21 @@
     background: var(--color-canvas);
     color: var(--color-fg);
     font-family: var(--font-sans);
+    font-feature-settings: "ss01", "cv11";
     line-height: 1.5;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
+    text-rendering: optimizeLegibility;
   }
 
   body {
     margin: 0;
     min-height: 100dvh;
-    background:
-      radial-gradient(ellipse 80% 50% at 50% -20%, rgba(56, 130, 190, 0.12), transparent),
-      var(--color-canvas);
+    background: var(--color-canvas);
   }
 
   ::selection {
-    background: rgba(90, 216, 255, 0.28);
+    background: rgba(136, 170, 205, 0.3);
     color: #ffffff;
   }
 
@@ -102,31 +111,36 @@
 
   button:not(:disabled),
   summary,
+  label[for],
   [role="button"] {
     cursor: pointer;
+  }
+
+  summary::-webkit-details-marker {
+    display: none;
   }
 
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-track { background: transparent; }
   ::-webkit-scrollbar-thumb {
-    background: #2a394b;
+    background: #2a2f36;
     border: 3px solid var(--color-canvas);
     border-radius: 99px;
   }
-  ::-webkit-scrollbar-thumb:hover { background: #40566e; }
+  ::-webkit-scrollbar-thumb:hover { background: #3a414a; }
 }
 
 @layer components {
-  .card {
-    background: linear-gradient(160deg, var(--color-raised), var(--color-surface) 60%);
+  /* The one container style: fine border, flat graphite, no glow. */
+  .panel {
+    background: var(--color-surface);
     border: 1px solid var(--color-line);
-    border-radius: 14px;
-    box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+    border-radius: 12px;
   }
 
   .eyebrow {
     font-size: 0.6875rem;
-    font-weight: 600;
+    font-weight: 500;
     letter-spacing: 0.08em;
     text-transform: uppercase;
     color: var(--color-fg-muted);
@@ -134,6 +148,33 @@
 
   .tabular {
     font-variant-numeric: tabular-nums;
+  }
+
+  /* Staggered entrance: set --i on each child for its position. */
+  .reveal {
+    animation: var(--animate-enter);
+    animation-delay: calc(var(--i, 0) * 45ms);
+  }
+
+  /* Smooth disclosure where the browser supports animating to auto height. */
+  .disclosure::details-content {
+    height: 0;
+    overflow: clip;
+    transition: height 240ms var(--ease-out-soft), content-visibility 240ms allow-discrete;
+  }
+  .disclosure[open]::details-content {
+    height: auto;
+  }
+  .disclosure[data-instant]::details-content {
+    transition: none;
+  }
+
+  /* Restrained motion inside the progress bar while work is running. */
+  .progress-sheen {
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.18), transparent);
+    animation: sheen 1.6s var(--ease-out-soft) infinite;
   }
 
   .skip-link {
@@ -146,7 +187,7 @@
     background: var(--color-accent);
     color: var(--color-accent-ink);
     font-size: 0.875rem;
-    font-weight: 700;
+    font-weight: 600;
     text-decoration: none;
   }
 
@@ -158,10 +199,16 @@
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
-  *::after {
+  *::after,
+  ::details-content {
     animation-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
+  }
+
+  .progress-sheen {
+    display: none;
   }
 }

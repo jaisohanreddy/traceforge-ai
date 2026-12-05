@@ -1,15 +1,10 @@
 // @vitest-environment jsdom
-import { act, fireEvent, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { AnalysisConsole } from "@/components/dashboard/AnalysisConsole";
-import { IncidentResults } from "@/components/dashboard/IncidentResults";
-import { StagedEvidenceView } from "@/components/dashboard/StagedEvidenceView";
-import { DashboardShell } from "@/components/layout/DashboardShell";
-import { useWorkspace } from "@/context/WorkspaceContext";
 import { analyzeWorkspace } from "@/lib/analysis/incident-engine";
+import type { AnalysisProgressEvent } from "@/lib/analysis/stages";
 import { DEMO_SCENARIO, fetchDemoFiles } from "@/lib/demo";
 import { downloadReport, reportFileName } from "@/lib/report-export";
-import { demoFile, expectNoAxeViolations, renderWithWorkspace } from "./helpers";
+import { demoFile } from "./helpers";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -40,30 +35,6 @@ describe("demo scenario", () => {
   it("reports a clear error when a demo file is unavailable", async () => {
     vi.stubGlobal("fetch", vi.fn(async () => new Response("missing", { status: 404 })));
     await expect(fetchDemoFiles()).rejects.toThrow(/Could not load demo file .* \(HTTP 404\)/);
-  });
-
-  it("loads, validates and analyses the demo in one click", async () => {
-    stubDemoFetch();
-    const { container } = renderWithWorkspace(
-      <>
-        <AnalysisConsole />
-        <IncidentResults />
-        <StagedEvidenceView />
-      </>,
-    );
-    fireEvent.click(screen.getByRole("button", { name: "Load demo scenario" }));
-    expect(await screen.findByRole("heading", { name: "Incidents (2)" })).toBeTruthy();
-    expect(screen.getByText(/Demo scenario loaded and analysed: 2 incidents\./)).toBeTruthy();
-    expect(screen.getByRole("heading", { name: "Staged files (6)" })).toBeTruthy();
-    expect(screen.getAllByText(/^sha256:[0-9a-f]{12}$/)).toHaveLength(6);
-    await expectNoAxeViolations(container);
-  });
-
-  it("shows an alert when the demo cannot be loaded", async () => {
-    vi.stubGlobal("fetch", vi.fn(async () => new Response("", { status: 500 })));
-    renderWithWorkspace(<AnalysisConsole />);
-    fireEvent.click(screen.getByRole("button", { name: "Load demo scenario" }));
-    expect((await screen.findByRole("alert")).textContent).toMatch(/HTTP 500/);
   });
 });
 
@@ -127,6 +98,34 @@ describe("runAnalysis worker transport", () => {
     expect(report.incidents[0]?.id).toBe("INC-001");
   });
 
+  it("forwards progress messages for its own request only, then resolves", async () => {
+    class ProgressWorker extends EventTarget {
+      postMessage(message: { id: number }) {
+        const report = analyzeWorkspace(input, { now: new Date("2026-12-05T12:00:00Z") });
+        queueMicrotask(() => {
+          this.dispatchEvent(new MessageEvent("message", { data: { id: message.id + 99, progress: { stage: "parse", status: "running" } } }));
+          this.dispatchEvent(new MessageEvent("message", { data: { id: message.id, progress: { stage: "validate", status: "done", elapsedMs: 1 } } }));
+          this.dispatchEvent(new MessageEvent("message", { data: { id: message.id, ok: true, report } }));
+        });
+      }
+      terminate() {}
+    }
+    vi.stubGlobal("Worker", ProgressWorker);
+    const { runAnalysis } = await import("@/lib/analysis/run-analysis");
+    const events: AnalysisProgressEvent[] = [];
+    const report = await runAnalysis(input, new Date("2026-12-05T12:00:00Z"), (event) => events.push(event));
+    expect(events).toEqual([{ stage: "validate", status: "done", elapsedMs: 1 }]);
+    expect(report.summary.incidents).toBe(1);
+  });
+
+  it("reports real progress when running inline", async () => {
+    vi.stubGlobal("Worker", undefined);
+    const { runAnalysis } = await import("@/lib/analysis/run-analysis");
+    const events: AnalysisProgressEvent[] = [];
+    await runAnalysis(input, new Date("2026-12-05T12:00:00Z"), (event) => events.push(event));
+    expect(events.filter((event) => event.status === "done")).toHaveLength(6);
+  });
+
   it("surfaces analysis errors reported by the worker", async () => {
     class FailingWorker extends EventTarget {
       postMessage(message: { id: number }) {
@@ -152,46 +151,5 @@ describe("runAnalysis worker transport", () => {
     const report = await runAnalysis(input, new Date("2026-12-05T12:00:00Z"));
     expect(terminate).toHaveBeenCalledOnce();
     expect(report.summary.incidents).toBe(1);
-  });
-});
-
-describe("DashboardShell and Sidebar", () => {
-  it("renders landmarks, a skip link, live engine status and staged counts", async () => {
-    let api: ReturnType<typeof useWorkspace> | null = null;
-    function Capture() {
-      api = useWorkspace();
-      return <p>content</p>;
-    }
-    // jsdom lacks HTMLDialogElement.showModal/close.
-    HTMLDialogElement.prototype.showModal = function showModal() { this.setAttribute("open", ""); };
-    HTMLDialogElement.prototype.close = function close() {
-      this.removeAttribute("open");
-      this.dispatchEvent(new Event("close"));
-    };
-
-    const { container } = renderWithWorkspace(
-      <DashboardShell>
-        <Capture />
-      </DashboardShell>,
-    );
-
-    expect(screen.getByRole("link", { name: "Skip to content" }).getAttribute("href")).toBe("#main-content");
-    expect(screen.getByRole("main")).toBeTruthy();
-    expect(screen.getAllByText("Idle").length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Rule-based, no LLM/).length).toBeGreaterThan(0);
-
-    await act(async () => {
-      await api!.addArtifacts("system-log", [demoFile("payment-errors.log")]);
-      await api!.runAnalysis();
-    });
-    await waitFor(() => expect(screen.getAllByText("1 incident found").length).toBeGreaterThan(0));
-
-    const menuButton = screen.getByRole("button", { name: "Open navigation menu" });
-    fireEvent.click(menuButton);
-    expect(menuButton.getAttribute("aria-expanded")).toBe("true");
-    fireEvent.click(screen.getByRole("button", { name: "Close navigation menu" }));
-    expect(menuButton.getAttribute("aria-expanded")).toBe("false");
-
-    await expectNoAxeViolations(container);
   });
 });

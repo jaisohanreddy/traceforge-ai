@@ -46,7 +46,13 @@ export const CONTEXT_TONE: Pick<Tone, "label" | "text" | "fill" | "chip"> = {
 
 /** Workflow status (analysis state, validation results, errors). */
 export const STATUS_TONES = {
-  danger: { text: "text-sev-critical", fill: "bg-sev-critical", chip: "border-sev-critical-line bg-sev-critical-bg text-sev-critical" },
+  danger: {
+    text: "text-sev-critical",
+    fill: "bg-sev-critical",
+    chip: "border-sev-critical-line bg-sev-critical-bg text-sev-critical",
+    /** Quiet container for an inline problem, e.g. a rejected file tile. */
+    surface: "border-sev-critical-line/70 bg-sev-critical-bg/40",
+  },
   success: { text: "text-sev-low", fill: "bg-sev-low", chip: "border-sev-low-line bg-sev-low-bg text-sev-low" },
   neutral: { text: "text-fg-muted", fill: "bg-fg-muted", chip: "border-line bg-raised text-fg-2" },
 } as const;

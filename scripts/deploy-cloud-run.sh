@@ -51,7 +51,7 @@ URL="$(gcloud run services describe "$SERVICE" --project "$GCP_PROJECT_ID" --reg
 echo "Service URL: $URL"
 
 status=0
-for path in / /incidents /logs /runbooks /demo/payment-errors.log; do
+for path in / /demo/payment-errors.log /demo/auth-signing-keys.md; do
   code="$(curl -s -o /dev/null -w '%{http_code}' "$URL$path")"
   printf '  %-26s %s\n' "$path" "$code"
   [ "$code" = "200" ] || status=1

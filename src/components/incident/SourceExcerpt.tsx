@@ -28,7 +28,7 @@ export function SourceExcerpt({
   const { getSourceLines } = useWorkspace();
 
   return (
-    <details className="group mt-2 rounded-lg border border-line bg-inset">
+    <details className="disclosure group mt-2 rounded-md border border-line bg-inset">
       <summary className="flex items-center gap-2 px-3 py-1.5 text-xs font-medium text-fg-2 select-none hover:text-fg">
         <span className="transition-transform group-open:rotate-90" aria-hidden="true">›</span>
         {label}

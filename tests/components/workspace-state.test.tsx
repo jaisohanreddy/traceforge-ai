@@ -1,8 +1,10 @@
 // @vitest-environment jsdom
-import { act, render, renderHook } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, within } from "@testing-library/react";
 import type { ReactNode } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { AnalyzingStep, REPORT_HANDOFF_MS } from "@/components/workflow/AnalyzingStep";
 import { useWorkspace, WorkspaceProvider } from "@/context/WorkspaceContext";
+import type { ProgressListener } from "@/lib/analysis/stages";
 import { analyzeWorkspace } from "@/lib/analysis/incident-engine";
 import { ingestFiles, readAndValidateTextFile } from "@/lib/ingestion";
 import type { IncidentReport } from "@/types/incident";
@@ -12,10 +14,15 @@ import { demoFile } from "./helpers";
  * The worker transport is replaced by a controllable deferred so the tests can
  * interleave user actions with an in-flight analysis deterministically.
  */
-const pending: Array<{ resolve: (report: IncidentReport) => void; reject: (error: unknown) => void; input: Parameters<typeof analyzeWorkspace>[0] }> = [];
+const pending: Array<{
+  resolve: (report: IncidentReport) => void;
+  reject: (error: unknown) => void;
+  input: Parameters<typeof analyzeWorkspace>[0];
+  onProgress?: ProgressListener;
+}> = [];
 vi.mock("@/lib/analysis/run-analysis", () => ({
-  runAnalysis: (input: Parameters<typeof analyzeWorkspace>[0]) =>
-    new Promise<IncidentReport>((resolve, reject) => pending.push({ resolve, reject, input })),
+  runAnalysis: (input: Parameters<typeof analyzeWorkspace>[0], _now?: Date, onProgress?: ProgressListener) =>
+    new Promise<IncidentReport>((resolve, reject) => pending.push({ resolve, reject, input, onProgress })),
 }));
 
 afterEach(() => {
@@ -67,7 +74,11 @@ describe("WorkspaceContext single source of truth", () => {
       pending[0]!.reject(new Error("Report failed schema validation."));
       expect(await run).toBeNull();
     });
-    expect(result.current.analysis).toEqual({ status: "error", message: "Report failed schema validation." });
+    expect(result.current.analysis).toEqual({
+      status: "error",
+      message: "Report failed schema validation.",
+      progress: { completed: {}, running: null },
+    });
     expect(result.current.report).toBeNull();
   });
 
@@ -105,6 +116,188 @@ describe("WorkspaceContext single source of truth", () => {
       return null;
     }
     expect(() => render(<Orphan />)).toThrow(/within a WorkspaceProvider/);
+  });
+});
+
+describe("WorkspaceContext workflow actions", () => {
+  async function staged() {
+    const hook = renderHook(() => useWorkspace(), { wrapper });
+    await act(async () => {
+      await hook.result.current.addArtifacts("system-log", [demoFile("payment-errors.log")]);
+    });
+    return hook;
+  }
+
+  it("starts one run however many times Analyze is pressed", async () => {
+    const { result } = await staged();
+    let first!: Promise<IncidentReport | null>;
+    let second!: Promise<IncidentReport | null>;
+    act(() => {
+      first = result.current.runAnalysis();
+      second = result.current.runAnalysis();
+    });
+    expect(second).toBe(first);
+    expect(pending).toHaveLength(1);
+    await act(async () => {
+      settle();
+      await first;
+    });
+    expect(result.current.report?.summary.incidents).toBe(1);
+  });
+
+  it("cancels a run so its late result is ignored, and allows a fresh run", async () => {
+    const { result } = await staged();
+    act(() => void result.current.runAnalysis());
+    act(() => result.current.cancelAnalysis());
+    expect(result.current.analysis.status).toBe("idle");
+    await act(async () => settle(0));
+    expect(result.current.report).toBeNull();
+
+    let run!: Promise<IncidentReport | null>;
+    act(() => {
+      run = result.current.runAnalysis();
+    });
+    expect(pending).toHaveLength(2);
+    await act(async () => {
+      settle(1);
+      await run;
+    });
+    expect(result.current.report).not.toBeNull();
+  });
+
+  it("records only progress the engine reported, and keeps it after completion", async () => {
+    const { result } = await staged();
+    let run!: Promise<IncidentReport | null>;
+    act(() => {
+      run = result.current.runAnalysis();
+    });
+    act(() => {
+      pending[0]!.onProgress?.({ stage: "validate", status: "running", fraction: 0 });
+      pending[0]!.onProgress?.({ stage: "validate", status: "done", elapsedMs: 2, detail: "1 log file, 0 runbooks" });
+      pending[0]!.onProgress?.({ stage: "parse", status: "running", fraction: 0, detail: "payment-errors.log" });
+    });
+    expect(result.current.analysis).toEqual({
+      status: "running",
+      progress: {
+        completed: { validate: { elapsedMs: 2, detail: "1 log file, 0 runbooks" } },
+        running: { stage: "parse", fraction: 0, detail: "payment-errors.log" },
+      },
+    });
+    await act(async () => {
+      settle();
+      await run;
+    });
+    expect(result.current.lastProgress?.completed.validate?.elapsedMs).toBe(2);
+  });
+
+  it("replaces a file in place only when the replacement validates, and resets everything", async () => {
+    const { result } = await staged();
+    await act(async () => {
+      await result.current.addArtifacts("system-log", [demoFile("checkout-platform.log")]);
+    });
+    const [first] = result.current.logFiles;
+    await act(async () => {
+      const rejected = await result.current.replaceArtifact("system-log", first!.id, new File([""], "empty.log"));
+      expect(rejected.rejected[0]?.reason).toMatch(/empty/);
+    });
+    expect(result.current.logFiles.map((item) => item.name)).toEqual(["payment-errors.log", "checkout-platform.log"]);
+
+    await act(async () => {
+      await result.current.replaceArtifact("system-log", first!.id, demoFile("payment-errors.log"));
+    });
+    expect(result.current.logFiles.map((item) => item.name)).toEqual(["payment-errors.log", "checkout-platform.log"]);
+    expect(result.current.logFiles[0]!.id).not.toBe(first!.id);
+
+    act(() => result.current.resetWorkspace());
+    expect(result.current.logFiles).toEqual([]);
+    expect(result.current.runbooks).toEqual([]);
+    expect(result.current.report).toBeNull();
+  });
+});
+
+describe("AnalyzingStep", () => {
+  function Harness({ onReady }: { onReady: (api: ReturnType<typeof useWorkspace>) => void }) {
+    onReady(useWorkspace());
+    return <AnalyzingStep onComplete={() => {}} onBack={() => {}} />;
+  }
+
+  it("shows honest partial progress, then a failure with the stage it stopped at and a working retry", async () => {
+    let api!: ReturnType<typeof useWorkspace>;
+    render(
+      <WorkspaceProvider>
+        <Harness onReady={(value) => { api = value; }} />
+      </WorkspaceProvider>,
+    );
+    await act(async () => {
+      await api.addArtifacts("system-log", [demoFile("payment-errors.log")]);
+    });
+    act(() => void api.runAnalysis());
+    act(() => {
+      pending[0]!.onProgress?.({ stage: "validate", status: "done", elapsedMs: 1 });
+      pending[0]!.onProgress?.({ stage: "parse", status: "running", fraction: 0.5, detail: "payment-errors.log" });
+    });
+    const bar = screen.getByRole("progressbar", { name: "Analysis progress" });
+    // 1 of 6 stages complete plus half of the running stage = 25%.
+    expect(bar.getAttribute("aria-valuenow")).toBe("25");
+    expect(bar.getAttribute("aria-valuetext")).toBe("25%, Parsing log events");
+    const stages = screen.getByRole("list", { name: "Analysis stages" });
+    expect(within(stages).getByText(/Validating input/).textContent).toContain("(complete)");
+    expect(within(stages).getByText(/Parsing log events/).textContent).toContain("(running)");
+    expect(within(stages).getByText(/Detecting anomalies/).textContent).toContain("(waiting)");
+
+    await act(async () => {
+      pending[0]!.reject(new Error("Report failed schema validation."));
+    });
+    expect(screen.getByRole("heading", { level: 1, name: "Analysis failed" })).toBeTruthy();
+    expect(screen.getByRole("alert").textContent).toBe("Report failed schema validation.");
+    expect(within(stages).getByText(/Parsing log events/).textContent).toContain("(failed)");
+
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(pending).toHaveLength(2);
+    await act(async () => settle(1));
+    expect(screen.getByRole("heading", { level: 1, name: "Analysis complete" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "View report" })).toBeTruthy();
+  });
+});
+
+describe("AnalyzingStep handoff", () => {
+  it("opens the report once, on schedule, even when it re-renders with a new callback", async () => {
+    let api!: ReturnType<typeof useWorkspace>;
+    function Capture() {
+      api = useWorkspace();
+      return null;
+    }
+    const calls: string[] = [];
+    const view = render(
+      <WorkspaceProvider>
+        <Capture />
+        <AnalyzingStep onComplete={() => calls.push("first")} onBack={() => {}} />
+      </WorkspaceProvider>,
+    );
+    await act(async () => {
+      await api.addArtifacts("system-log", [demoFile("payment-errors.log")]);
+    });
+    vi.useFakeTimers();
+    try {
+      act(() => void api.runAnalysis());
+      await act(async () => settle());
+      // Re-render repeatedly with fresh callbacks, as the parent does.
+      for (let step = 0; step < 5; step += 1) {
+        act(() => vi.advanceTimersByTime(REPORT_HANDOFF_MS / 5 - 1));
+        view.rerender(
+          <WorkspaceProvider>
+            <Capture />
+            <AnalyzingStep onComplete={() => calls.push(`render-${step}`)} onBack={() => {}} />
+          </WorkspaceProvider>,
+        );
+      }
+      act(() => vi.advanceTimersByTime(10));
+      expect(calls).toEqual(["render-4"]);
+      act(() => vi.advanceTimersByTime(REPORT_HANDOFF_MS * 2));
+      expect(calls).toHaveLength(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

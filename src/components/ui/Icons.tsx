@@ -208,3 +208,59 @@ export function ShieldCheckIcon(props: IconProps) {
     </BaseIcon>
   );
 }
+
+export function ArrowRightIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M4.5 12h15" />
+      <path d="m13.5 6 6 6-6 6" />
+    </BaseIcon>
+  );
+}
+
+export function SwapIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M7 4.5 3.5 8 7 11.5" />
+      <path d="M3.5 8h13" />
+      <path d="m17 12.5 3.5 3.5-3.5 3.5" />
+      <path d="M20.5 16h-13" />
+    </BaseIcon>
+  );
+}
+
+export function CopyIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="8.5" y="8.5" width="11" height="11" rx="2" />
+      <path d="M15.5 8.5v-2a2 2 0 0 0-2-2h-7a2 2 0 0 0-2 2v7a2 2 0 0 0 2 2h2" />
+    </BaseIcon>
+  );
+}
+
+export function CheckIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="m5 12.5 4.5 4.5L19 7.5" />
+    </BaseIcon>
+  );
+}
+
+export function RefreshIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M19.5 12a7.5 7.5 0 1 1-2.2-5.3" />
+      <path d="M19.5 4.5v4h-4" />
+    </BaseIcon>
+  );
+}
+
+export function DocumentIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8l-4.5-4.5Z" />
+      <path d="M14 3.5V8h4.5" />
+      <path d="M9 13h6M9 16.5h4" />
+    </BaseIcon>
+  );
+}

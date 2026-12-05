@@ -46,6 +46,15 @@ const nextConfig: NextConfig = {
   async headers() {
     return [{ source: "/:path*", headers: securityHeaders }];
   },
+  // The app is now a single guided workflow at "/". Earlier dashboard routes
+  // redirect there so existing links keep working.
+  async redirects() {
+    return ["/incidents", "/incidents/:id", "/logs", "/runbooks"].map((source) => ({
+      source,
+      destination: "/",
+      permanent: false,
+    }));
+  },
 };
 
 export default nextConfig;

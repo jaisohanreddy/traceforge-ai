@@ -6,6 +6,9 @@ import type { ReactNode } from "react";
 import { expect } from "vitest";
 import { WorkspaceProvider } from "@/context/WorkspaceContext";
 
+// jsdom does not implement scrolling; the app calls it when changing steps.
+if (typeof window !== "undefined") window.scrollTo = () => {};
+
 export function renderWithWorkspace(ui: ReactNode): RenderResult {
   return render(<WorkspaceProvider>{ui}</WorkspaceProvider>);
 }

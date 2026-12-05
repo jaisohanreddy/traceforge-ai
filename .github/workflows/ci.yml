@@ -44,8 +44,14 @@ jobs:
         run: |
           docker run -d --name app -p 8080:8080 traceforge-ai:ci
           for i in $(seq 1 30); do curl -fsS -o /dev/null http://localhost:8080/ && break; sleep 1; done
-          for path in / /incidents /logs /runbooks /demo/payment-errors.log; do
+          for path in / /demo/payment-errors.log /demo/auth-signing-keys.md; do
             curl -fsS -o /dev/null -w "%{http_code} $path\n" "http://localhost:8080$path"
+          done
+          # Earlier dashboard routes redirect to the guided workflow at "/".
+          for path in /incidents /incidents/INC-001 /logs /runbooks; do
+            location=$(curl -sS -o /dev/null -w "%{http_code} %{redirect_url}" "http://localhost:8080$path")
+            echo "$location $path"
+            case "$location" in 30[78]\ http://localhost:8080/) ;; *) echo "unexpected redirect for $path"; exit 1 ;; esac
           done
           curl -fsSI http://localhost:8080/ | grep -i "^content-security-policy:.*connect-src 'self'"
           docker stop app

@@ -16,6 +16,22 @@ them to any other origin.
 
 ---
 
+## How it works
+
+TRACEFORGE is a guided, four-step workflow at a single URL:
+
+1. **Logs:** drop or browse log files, or choose **Try with demo files**. Each file is validated and shown as a tile that only says "Validated" once validation has actually succeeded. Rejected files show the reason. Files can be removed or replaced, and a replacement is validated before the original is dropped.
+2. **Runbooks:** add Markdown runbooks and preview them. Runbooks are optional, and the screen says what you lose without them.
+3. **Analyze:** review a summary, then start the analysis. Progress comes from real engine events: each pipeline stage reports when it starts and finishes, with its measured time and result, and log parsing reports per-file progress. Nothing is simulated. You can cancel, and a failed run can be retried.
+4. **Report:** a plain-language health summary, the incident list, and for each incident:
+   - an overview
+   - the probable cause, with **detected** facts kept separate from the **inferred** explanation
+   - the recommended next action, quoted from your runbook with its source line
+   - runbook guidance
+   - a timeline that links to the exact evidence lines
+
+   Technical tables and limitations are in collapsible sections.
+
 ## Features
 
 - **Log intake**: `.log`, `.txt`, `.json`, `.jsonl`, `.ndjson`
@@ -39,9 +55,9 @@ them to any other origin.
   - The patterns found.
   - Cited evidence, which you can open to see the original source lines.
   - Stated limitations.
-- **JSON export**
-  - Validated by Zod against a versioned schema (`schemaVersion: "2.0.0"`).
-  - Includes a SHA-256 hash of every input file, so the analysis can be reproduced.
+- **Exports**: both formats are produced from the same validated report object, so they always match the screen.
+  - **Download report:** a readable Markdown file.
+  - **Export JSON:** machine-readable, validated by Zod against a versioned schema (`schemaVersion: "2.0.0"`), with a SHA-256 hash of every input file so the analysis can be reproduced.
 - **Accessibility**
   - Targets WCAG 2.2 AA: keyboard navigation, a skip link, live regions, and severity shown in text as well as colour.
   - Automated axe checks run in the tests.
@@ -55,8 +71,8 @@ npm install
 npm run dev          # http://localhost:3000
 ```
 
-Click **Load demo scenario**. It loads six bundled files from
-[public/demo/](public/demo/) and analyses them: three logs (one of them a
+Click **Get started**, then **Try with demo files**. This loads six bundled files from
+[public/demo/](public/demo/) through the normal validation path: three logs (one of them a
 Cloud Logging export) and three runbooks. The result is two incidents. One is
 critical (auth signing keys); the other is high severity (connection-pool
 timeouts across 5 services).
@@ -77,8 +93,8 @@ timeouts across 5 services).
 
 ```text
 Browser
- ├─ FileDropzone ─► ingestion.ts (validate, decode, hash) ─► WorkspaceContext
- └─ Run analysis ─► run-analysis.ts ─► analysis.worker.ts (inline fallback)
+ ├─ UploadStep ───► ingestion.ts (validate, decode, hash) ─► WorkspaceContext
+ └─ Analyze ──────► run-analysis.ts ─► analysis.worker.ts (inline fallback, stage progress events)
                                          │
      parser ─► anomaly-detector ─► correlator ─► runbook-matcher ─► incident-engine
                                                                       │
@@ -92,11 +108,11 @@ Browser
 - **Pipeline stages.** All stages live in
   [src/lib/analysis/](src/lib/analysis/). Each one is a pure function with its
   own tests in [tests/analysis/](tests/analysis/).
-- **Routes.**
-  - `/`: overview and intake
-  - `/incidents`: the incident queue
-  - `/incidents/[id]`: incident detail
-  - `/logs` and `/runbooks`: staged files
+- **Routes.** The whole workflow lives at `/`. The earlier dashboard routes (`/incidents`, `/incidents/[id]`, `/logs`, `/runbooks`) redirect there.
+- **UI.**
+  - Components live in [src/components/workflow/](src/components/workflow/).
+  - Colours are design tokens in [globals.css](src/app/globals.css). Severity and status colours go only through [tones.ts](src/components/ui/tones.ts), and tests enforce both rules along with WCAG AA contrast.
+  - Motion is limited to state changes, and `prefers-reduced-motion` turns it off.
 
 ## Security
 
@@ -142,7 +158,7 @@ GCP_PROJECT_ID=your-project ./scripts/deploy-cloud-run.sh
 1. Checks the CLI, the active account and access to the project.
 2. Enables the Cloud Run, Cloud Build and Artifact Registry APIs.
 3. Deploys from source. Cloud Build builds this Dockerfile, and the image is stored in Artifact Registry.
-4. Checks every route, a demo file and the CSP header against the live URL.
+4. Checks the app, two demo files and the CSP header against the live URL.
 
 ### Environment variables
 
@@ -168,9 +184,9 @@ and `.dockerignore`.
 
 1. **Verify:** lint, typecheck, tests, production build, and `npm audit`
    (high severity).
-2. **Container:** builds the Docker image, starts it, checks that every route
-   and the demo files return HTTP 200, and confirms that the CSP header is
-   present.
+2. **Container:** builds the Docker image, starts it, checks that `/` and the
+   demo files return HTTP 200, that the old dashboard routes redirect to `/`,
+   and that the CSP header is present.
 
 ## Known limitations
 

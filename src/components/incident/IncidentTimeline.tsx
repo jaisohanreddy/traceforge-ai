@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { LogLevelLabel } from "@/components/dashboard/SeverityBadge";
+import { LogLevelLabel } from "@/components/ui/SeverityBadge";
 import { formatUtcTime } from "@/lib/format";
 import type { Incident } from "@/types/incident";
 import { CONTEXT_TONE, LOG_LEVEL_TONES } from "@/components/ui/tones";
@@ -43,7 +43,7 @@ export function IncidentTimeline({ incident }: { incident: Incident }) {
                 type="button"
                 aria-pressed={pressed}
                 onClick={() => setServiceFilter(lane)}
-                className={`rounded-full border px-3 py-1 font-mono text-xs transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent ${
+                className={`rounded-md border px-2.5 py-1 font-mono text-xs transition-colors duration-150 ${
                   pressed ? "border-accent bg-accent-soft text-fg" : "border-line text-fg-2 hover:border-line-strong hover:text-fg"
                 }`}
               >
@@ -60,15 +60,23 @@ export function IncidentTimeline({ incident }: { incident: Incident }) {
       )}
 
       {incident.timed && start !== null && end !== null && (
-        <figure aria-hidden="true" className="overflow-hidden rounded-xl border border-line bg-inset p-4">
+        <figure aria-hidden="true" className="overflow-hidden rounded-lg border border-line bg-inset p-4">
           <div className="space-y-2.5">
             {lanes.map((lane) => (
-              <div
-                key={lane}
-                className={`flex items-center gap-3 transition-opacity ${serviceFilter && serviceFilter !== lane ? "opacity-35" : ""}`}
-              >
-                <span className="w-28 shrink-0 truncate text-right font-mono text-[0.6875rem] text-fg-2 sm:w-36">{lane}</span>
-                <div className="relative h-5 flex-1 rounded bg-surface">
+              <div key={lane} className="flex items-center gap-3">
+                {/* Dim only the track when filtered: labels keep AA contrast. */}
+                <span
+                  className={`w-28 shrink-0 truncate text-right font-mono text-[0.6875rem] transition-colors duration-200 sm:w-36 ${
+                    serviceFilter && serviceFilter !== lane ? "text-fg-muted" : "text-fg-2"
+                  }`}
+                >
+                  {lane}
+                </span>
+                <div
+                  className={`relative h-5 flex-1 rounded bg-surface transition-opacity duration-200 ${
+                    serviceFilter && serviceFilter !== lane ? "opacity-35" : ""
+                  }`}
+                >
                   <div className="absolute inset-y-1/2 left-0 right-0 h-px bg-line" />
                   {allEntries.map((entry, index) => {
                     if (entry.service !== lane || !entry.timestamp) return null;
@@ -113,7 +121,7 @@ export function IncidentTimeline({ incident }: { incident: Incident }) {
                 <span className="font-mono text-fg-2">{entry.service}</span>
                 <LogLevelLabel level={entry.severity} />
                 {entry.kind === "context" ? (
-                  <span className="rounded border border-context-line bg-context-bg px-1.5 text-[0.6875rem] text-context">
+                  <span className={`rounded border px-1.5 text-[0.6875rem] ${CONTEXT_TONE.chip}`}>
                     Context, not anomalous
                   </span>
                 ) : evidence !== undefined ? (
