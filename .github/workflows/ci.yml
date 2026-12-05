@@ -1,0 +1,51 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Lint, typecheck, test, build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+        env:
+          NEXT_TELEMETRY_DISABLED: 1
+      - run: npm audit --omit=dev --audit-level=high
+
+  container:
+    name: Container image smoke test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    needs: verify
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker build -t traceforge-ai:ci .
+      - name: Start container and check pages and security headers
+        run: |
+          docker run -d --name app -p 8080:8080 traceforge-ai:ci
+          for i in $(seq 1 30); do curl -fsS -o /dev/null http://localhost:8080/ && break; sleep 1; done
+          for path in / /incidents /logs /runbooks /demo/payment-errors.log; do
+            curl -fsS -o /dev/null -w "%{http_code} $path\n" "http://localhost:8080$path"
+          done
+          curl -fsSI http://localhost:8080/ | grep -i "^content-security-policy:.*connect-src 'self'"
+          docker stop app

@@ -2,7 +2,7 @@
   "name": "traceforge-ai",
   "version": "0.1.0",
   "private": true,
-  "description": "TRACEFORGE AI — AI Incident Triage Engine foundation. From noisy logs to actionable intelligence.",
+  "description": "TRACEFORGE AI: deterministic incident triage from logs and Markdown runbooks.",
   "scripts": {
     "dev": "next dev",
     "build": "next build --webpack",
@@ -34,5 +34,8 @@
     "tailwindcss": "^4.0.0",
     "typescript": "^5.7.0",
     "vitest": "^5.1.2"
+  },
+  "engines": {
+    "node": ">=20.9.0"
   }
 }
