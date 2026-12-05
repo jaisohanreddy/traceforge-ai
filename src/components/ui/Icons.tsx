@@ -1,0 +1,119 @@
+import type { SVGProps } from "react";
+
+type IconProps = SVGProps<SVGSVGElement>;
+
+function BaseIcon({ children, ...props }: IconProps) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth={1.5}
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      aria-hidden="true"
+      {...props}
+    >
+      {children}
+    </svg>
+  );
+}
+
+export function OverviewIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
+      <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
+      <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
+    </BaseIcon>
+  );
+}
+
+export function IncidentPulseIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M3.5 12h4l2.2-5 4.2 10 2.4-5H20.5" />
+    </BaseIcon>
+  );
+}
+
+export function LogFileIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M14 3.5H7.5A2 2 0 0 0 5.5 5.5v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z" />
+      <path d="M14 3.5V8h4.5" />
+      <path d="M9 12.5h6" />
+      <path d="M9 16h4" />
+    </BaseIcon>
+  );
+}
+
+export function RunbookIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M5 5.5A2 2 0 0 1 7 3.5h11.5v16H7a2 2 0 0 0-2 2V5.5z" />
+      <path d="M5 19.5A2 2 0 0 1 7 17.5h11.5" />
+      <path d="M9.5 8h5" />
+      <path d="M9.5 11.5h3.5" />
+    </BaseIcon>
+  );
+}
+
+export function UploadCloudIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M12 15.5V7" />
+      <path d="m8.75 10.25 3.25-3.25 3.25 3.25" />
+      <path d="M5 15.5v1.75A2.25 2.25 0 0 0 7.25 19.5h9.5A2.25 2.25 0 0 0 19 17.25V15.5" />
+    </BaseIcon>
+  );
+}
+
+export function TrashOutlineIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M4.5 6.5h15" />
+      <path d="M9.5 6.5V4.75A1.25 1.25 0 0 1 10.75 3.5h2.5a1.25 1.25 0 0 1 1.25 1.25V6.5" />
+      <path d="M7 6.5l.8 12A1.75 1.75 0 0 0 9.55 20h4.9a1.75 1.75 0 0 0 1.75-1.5L17 6.5" />
+    </BaseIcon>
+  );
+}
+
+export function MenuOutlineIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="M4 7h16" />
+      <path d="M4 12h16" />
+      <path d="M4 17h16" />
+    </BaseIcon>
+  );
+}
+
+export function CloseOutlineIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="m6 6 12 12" />
+      <path d="M18 6 6 18" />
+    </BaseIcon>
+  );
+}
+
+export function CheckCircleOutlineIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <circle cx="12" cy="12" r="8.5" />
+      <path d="m8.75 12.25 2.25 2.25 4.5-4.5" />
+    </BaseIcon>
+  );
+}
+
+export function LayersOutlineIcon(props: IconProps) {
+  return (
+    <BaseIcon {...props}>
+      <path d="m12 4 8.5 4.25L12 12.5 3.5 8.25 12 4z" />
+      <path d="m3.5 12.25 8.5 4.25 8.5-4.25" />
+      <path d="m3.5 16.25 8.5 4.25 8.5-4.25" />
+    </BaseIcon>
+  );
+}
