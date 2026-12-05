@@ -5,15 +5,11 @@ export interface RunbookInput {
   content: string;
 }
 
-export type SectionKind =
-  | "topic"
-  | "symptoms"
-  | "investigation"
-  | "remediation"
-  | "rollback"
-  | "escalation";
+export const SECTION_KINDS = ["topic", "symptoms", "investigation", "remediation", "rollback", "escalation"] as const;
+export type SectionKind = (typeof SECTION_KINDS)[number];
 
-export type ActionKind = "investigation" | "remediation" | "rollback" | "general";
+export const ACTION_KINDS = ["investigation", "remediation", "rollback", "general"] as const;
+export type ActionKind = (typeof ACTION_KINDS)[number];
 
 export interface RunbookStep {
   text: string;

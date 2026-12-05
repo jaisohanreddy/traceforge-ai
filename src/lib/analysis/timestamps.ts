@@ -14,11 +14,8 @@
  *   was inferred from the analysis reference date and the value read as UTC.
  * - `inherited`: the line had no timestamp; it inherits the preceding line's.
  */
-export type TimestampAssumption =
-  | "none"
-  | "assumed-utc"
-  | "assumed-year-utc"
-  | "inherited";
+export const TIMESTAMP_ASSUMPTIONS = ["none", "assumed-utc", "assumed-year-utc", "inherited"] as const;
+export type TimestampAssumption = (typeof TIMESTAMP_ASSUMPTIONS)[number];
 
 export interface ParsedTimestamp {
   epochMs: number;

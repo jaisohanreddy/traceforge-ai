@@ -1,6 +1,6 @@
-import type { Incident } from "@/lib/analysis/report-schema";
+import { runbookRef, type Incident } from "@/lib/analysis/report-schema";
 import { Redactor } from "./redact";
-import { AI_LIMITS, AiEvidencePackageSchema, runbookRef, type AiEvidencePackage } from "./schema";
+import { AI_LIMITS, AiEvidencePackageSchema, type AiEvidencePackage } from "./schema";
 
 export interface BuiltEvidencePackage {
   package: AiEvidencePackage;

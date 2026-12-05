@@ -1,11 +1,8 @@
 import { severityRank, type LogSeverity, type ParsedEvent } from "./parser";
 import { toMessageTemplate } from "./text";
 
-export type AnomalySignal =
-  | "critical-severity"
-  | "error-severity"
-  | "timeout"
-  | "repeated-pattern";
+export const ANOMALY_SIGNALS = ["critical-severity", "error-severity", "timeout", "repeated-pattern"] as const;
+export type AnomalySignal = (typeof ANOMALY_SIGNALS)[number];
 
 export interface AnomalousEvent {
   event: ParsedEvent;

@@ -19,25 +19,6 @@ function BaseIcon({ children, ...props }: IconProps) {
   );
 }
 
-export function OverviewIcon(props: IconProps) {
-  return (
-    <BaseIcon {...props}>
-      <rect x="3.5" y="3.5" width="7" height="7" rx="1.5" />
-      <rect x="13.5" y="3.5" width="7" height="7" rx="1.5" />
-      <rect x="3.5" y="13.5" width="7" height="7" rx="1.5" />
-      <rect x="13.5" y="13.5" width="7" height="7" rx="1.5" />
-    </BaseIcon>
-  );
-}
-
-export function IncidentPulseIcon(props: IconProps) {
-  return (
-    <BaseIcon {...props}>
-      <path d="M3.5 12h4l2.2-5 4.2 10 2.4-5H20.5" />
-    </BaseIcon>
-  );
-}
-
 export function LogFileIcon(props: IconProps) {
   return (
     <BaseIcon {...props}>
@@ -80,48 +61,11 @@ export function TrashOutlineIcon(props: IconProps) {
   );
 }
 
-export function MenuOutlineIcon(props: IconProps) {
-  return (
-    <BaseIcon {...props}>
-      <path d="M4 7h16" />
-      <path d="M4 12h16" />
-      <path d="M4 17h16" />
-    </BaseIcon>
-  );
-}
-
 export function CloseOutlineIcon(props: IconProps) {
   return (
     <BaseIcon {...props}>
       <path d="m6 6 12 12" />
       <path d="M18 6 6 18" />
-    </BaseIcon>
-  );
-}
-
-export function CheckCircleOutlineIcon(props: IconProps) {
-  return (
-    <BaseIcon {...props}>
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="m8.75 12.25 2.25 2.25 4.5-4.5" />
-    </BaseIcon>
-  );
-}
-
-export function LayersOutlineIcon(props: IconProps) {
-  return (
-    <BaseIcon {...props}>
-      <path d="m12 4 8.5 4.25L12 12.5 3.5 8.25 12 4z" />
-      <path d="m3.5 12.25 8.5 4.25 8.5-4.25" />
-      <path d="m3.5 16.25 8.5 4.25 8.5-4.25" />
-    </BaseIcon>
-  );
-}
-
-export function PlayIcon(props: IconProps) {
-  return (
-    <BaseIcon {...props}>
-      <path d="M7 5.5v13a.5.5 0 0 0 .76.43l10.5-6.5a.5.5 0 0 0 0-.86L7.76 5.07A.5.5 0 0 0 7 5.5Z" />
     </BaseIcon>
   );
 }
@@ -155,23 +99,6 @@ export function ArrowLeftIcon(props: IconProps) {
   );
 }
 
-export function ChevronRightIcon(props: IconProps) {
-  return (
-    <BaseIcon {...props}>
-      <path d="m9 5.5 6.5 6.5L9 18.5" />
-    </BaseIcon>
-  );
-}
-
-export function ClockIcon(props: IconProps) {
-  return (
-    <BaseIcon {...props}>
-      <circle cx="12" cy="12" r="8.5" />
-      <path d="M12 7.5V12l3 2" />
-    </BaseIcon>
-  );
-}
-
 export function AlertTriangleIcon(props: IconProps) {
   return (
     <BaseIcon {...props}>
@@ -186,25 +113,6 @@ export function SpinnerIcon(props: IconProps) {
   return (
     <BaseIcon {...props}>
       <path d="M12 3.5a8.5 8.5 0 1 0 8.5 8.5" />
-    </BaseIcon>
-  );
-}
-
-export function TerminalIcon(props: IconProps) {
-  return (
-    <BaseIcon {...props}>
-      <rect x="3.5" y="4.5" width="17" height="15" rx="2" />
-      <path d="m7.5 9.5 3 2.5-3 2.5" />
-      <path d="M12.5 15h4" />
-    </BaseIcon>
-  );
-}
-
-export function ShieldCheckIcon(props: IconProps) {
-  return (
-    <BaseIcon {...props}>
-      <path d="M12 3.5 5 6v5.5c0 4.2 2.9 7.6 7 9 4.1-1.4 7-4.8 7-9V6l-7-2.5Z" />
-      <path d="m9 12 2.2 2.2L15.5 10" />
     </BaseIcon>
   );
 }

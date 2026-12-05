@@ -201,6 +201,10 @@ describe("Guided workflow", () => {
     const list = await screen.findByRole("list", { name: "Log files" }, SLOW);
     await waitFor(() => expect(within(list).getAllByText("Validated")).toHaveLength(3), SLOW);
     expect(screen.queryByRole("button", { name: "Try with demo files" })).toBeNull();
+    // The logs validate before the demo's runbooks, and Continue stays disabled
+    // until the whole demo has loaded: wait for that, as a user would.
+    await screen.findByText("Demo loaded: 6 files validated.", {}, SLOW);
+    expect(button("Continue").disabled).toBe(false);
 
     fireEvent.click(button("Continue"));
     await screen.findByRole("heading", { level: 2, name: "3 runbooks ready" }, SLOW);

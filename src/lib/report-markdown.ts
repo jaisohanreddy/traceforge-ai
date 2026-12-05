@@ -1,7 +1,8 @@
 import { formatDuration, formatUtcDateTime, formatUtcTime } from "@/lib/format";
 import { systemHealth } from "@/lib/health";
 import type { AiInvestigation } from "@/lib/ai/schema";
-import type { ActionKind, Incident, IncidentReport } from "@/types/incident";
+import type { ExportedReport } from "@/lib/exported-report";
+import type { ActionKind, Incident } from "@/types/incident";
 
 /**
  * Human-readable Markdown rendering of a validated report. Every statement is
@@ -135,7 +136,7 @@ function incidentSection(incident: Incident, investigation?: AiInvestigation): s
   return lines;
 }
 
-export function reportToMarkdown(report: IncidentReport): string {
+export function reportToMarkdown(report: ExportedReport): string {
   const health = systemHealth(report);
   const { summary } = report;
   const lines: string[] = [

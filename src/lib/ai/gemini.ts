@@ -1,4 +1,5 @@
 import "server-only";
+import { z } from "zod";
 import { redact } from "./redact";
 import { AI_INSIGHT_JSON_SCHEMA, AiInsightSchema, type AiErrorCode, type AiEvidencePackage, type AiInsight } from "./schema";
 
@@ -70,9 +71,27 @@ export const SYSTEM_INSTRUCTION = [
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
-interface UpstreamError {
-  error?: { code?: number; status?: string; message?: string };
-}
+/*
+ * Google's responses are untrusted input. Only the fields this client reads
+ * are described, leniently, and checked before use; anything else is ignored.
+ */
+const UpstreamErrorSchema = z.object({
+  error: z.object({ status: z.string().optional(), message: z.string().optional() }).optional(),
+});
+type UpstreamError = z.infer<typeof UpstreamErrorSchema>;
+
+const GenerateContentResponseSchema = z.object({
+  candidates: z
+    .array(
+      z.object({
+        content: z.object({ parts: z.array(z.object({ text: z.string().optional(), thought: z.boolean().optional() })).optional() }).optional(),
+        finishReason: z.string().optional(),
+      }),
+    )
+    .optional(),
+  promptFeedback: z.object({ blockReason: z.string().optional() }).optional(),
+});
+type GenerateContentResponse = z.infer<typeof GenerateContentResponseSchema>;
 
 /** Longest piece of Google's error text passed on (the API response caps messages at 400 characters). */
 export const MAX_UPSTREAM_DETAIL_CHARS = 220;
@@ -83,14 +102,15 @@ export const MAX_UPSTREAM_DETAIL_CHARS = 220;
  * the length is capped.
  */
 export function upstreamDetail(body: UpstreamError | null, apiKey: string): string {
-  const raw = typeof body?.error?.message === "string" ? body.error.message : "";
+  const raw = body?.error?.message ?? "";
   const withoutKey = apiKey ? raw.split(apiKey).join("[key]") : raw;
   const text = redact(withoutKey).text.replace(/\s+/g, " ").trim();
   return text.length > MAX_UPSTREAM_DETAIL_CHARS ? `${text.slice(0, MAX_UPSTREAM_DETAIL_CHARS - 1)}…` : text;
 }
 
 function classify(status: number, body: UpstreamError | null, apiKey: string): GeminiError {
-  const reason = /^[A-Z_]{1,40}$/.test(body?.error?.status ?? "") ? body!.error!.status! : `HTTP ${status}`;
+  const upstreamStatus = body?.error?.status ?? "";
+  const reason = /^[A-Z_]{1,40}$/.test(upstreamStatus) ? upstreamStatus : `HTTP ${status}`;
   const detail = upstreamDetail(body, apiKey);
   const google = `${reason}${detail ? `: ${detail}` : ""}`;
   if (status === 429) {
@@ -118,11 +138,6 @@ async function readJson(response: Response): Promise<unknown> {
   } catch {
     return null;
   }
-}
-
-interface GenerateContentResponse {
-  candidates?: { content?: { parts?: { text?: string; thought?: boolean }[] }; finishReason?: string }[];
-  promptFeedback?: { blockReason?: string };
 }
 
 function extractInsight(payload: GenerateContentResponse): AiInsight {
@@ -196,11 +211,13 @@ export async function generateInsight(config: GeminiConfig, pkg: AiEvidencePacka
 
     const payload = await readJson(response);
     if (!response.ok) {
-      lastError = classify(response.status, payload as UpstreamError | null, config.apiKey);
+      lastError = classify(response.status, UpstreamErrorSchema.safeParse(payload).data ?? null, config.apiKey);
       if (transient(response.status)) continue;
       throw lastError;
     }
-    return extractInsight((payload ?? {}) as GenerateContentResponse);
+    const envelope = GenerateContentResponseSchema.safeParse(payload);
+    if (!envelope.success) throw new GeminiError("invalid-response", "Gemini returned a response in an unexpected format.");
+    return extractInsight(envelope.data);
   }
   throw lastError;
 }

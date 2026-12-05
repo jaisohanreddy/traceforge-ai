@@ -1,3 +1,4 @@
+import { pluralize } from "@/lib/format";
 import type { IncidentReport, IncidentSeverityLevel } from "@/types/incident";
 
 const ORDER: readonly IncidentSeverityLevel[] = ["critical", "high", "medium", "low"];
@@ -19,17 +20,13 @@ const HEADLINE: Record<IncidentSeverityLevel, string> = {
   low: "Minor problems found",
 };
 
-function plural(count: number, word: string): string {
-  return `${count.toLocaleString("en-US")} ${count === 1 ? word : `${word}s`}`;
-}
-
 /** Plain-language health summary shared by the report screen and the exports. */
 export function systemHealth(report: IncidentReport): SystemHealth {
   const counts = { critical: 0, high: 0, medium: 0, low: 0 } satisfies Record<IncidentSeverityLevel, number>;
   for (const incident of report.incidents) counts[incident.severity] += 1;
   const worst = ORDER.find((level) => counts[level] > 0) ?? null;
   const { summary } = report;
-  const scanned = `${plural(summary.totalEvents, "event")} from ${plural(report.inputs.logs.length, "log file")}`;
+  const scanned = `${pluralize(summary.totalEvents, "event")} from ${pluralize(report.inputs.logs.length, "log file")}`;
 
   if (!worst) {
     return {
@@ -43,6 +40,6 @@ export function systemHealth(report: IncidentReport): SystemHealth {
     worst,
     counts,
     headline: HEADLINE[worst],
-    detail: `${plural(summary.incidents, "incident")} across ${plural(summary.servicesAffected, "service")}, from ${scanned}.`,
+    detail: `${pluralize(summary.incidents, "incident")} across ${pluralize(summary.servicesAffected, "service")}, from ${scanned}.`,
   };
 }

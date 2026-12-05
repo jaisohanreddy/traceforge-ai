@@ -108,6 +108,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // showing a stale report.
   const inputsVersionRef = useRef(0);
   const inFlightRef = useRef<Promise<IncidentReport | null> | null>(null);
+  // Aborting stops the worker of a run whose result is no longer wanted.
+  const abortRef = useRef<AbortController | null>(null);
+  const abortRun = useCallback(() => {
+    abortRef.current?.abort();
+    abortRef.current = null;
+  }, []);
   const runCounterRef = useRef(0);
   const linesCacheRef = useRef(new Map<string, readonly string[]>());
 
@@ -116,12 +122,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (kind === "system-log") setLogFiles(next);
     else setRunbooks(next);
     inputsVersionRef.current += 1;
+    abortRun();
     inFlightRef.current = null;
     setReport(null);
     setAiInvestigations({});
     setLastProgress(null);
     setAnalysis({ status: "idle" });
-  }, []);
+  }, [abortRun]);
 
   const enqueue = useCallback((kind: ArtifactKind, work: () => Promise<IngestionBatchResult>) => {
     const task = ingestionQueueRef.current[kind].then(work);
@@ -193,6 +200,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setAnalysis({ status: "running", progress });
 
     const runId = (runCounterRef.current += 1);
+    const controller = new AbortController();
+    abortRef.current = controller;
     const run = (async () => {
       try {
         const result = await runAnalysisInWorker(
@@ -210,6 +219,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
             progress = applyProgress(progress, event);
             setAnalysis({ status: "running", progress });
           },
+          controller.signal,
         );
         if (version !== inputsVersionRef.current) return null;
         setReport(result);
@@ -228,6 +238,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         return null;
       } finally {
         if (runCounterRef.current === runId) inFlightRef.current = null;
+        if (abortRef.current === controller) abortRef.current = null;
       }
     })();
     inFlightRef.current = run;
@@ -237,9 +248,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const cancelAnalysis = useCallback(() => {
     if (!inFlightRef.current) return;
     inputsVersionRef.current += 1;
+    abortRun();
     inFlightRef.current = null;
     setAnalysis({ status: "idle" });
-  }, []);
+  }, [abortRun]);
 
   const loadDemoFiles = useCallback(async (): Promise<DemoLoadResult> => {
     const files = await fetchDemoFiles();

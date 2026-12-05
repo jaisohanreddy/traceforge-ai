@@ -9,20 +9,12 @@ import {
   type TimestampAssumption,
 } from "./timestamps";
 
-export type LogSeverity =
-  | "critical"
-  | "error"
-  | "warn"
-  | "info"
-  | "debug"
-  | "unknown";
+/** Log levels, most to least severe. The report schema is built from this list. */
+export const LOG_SEVERITIES = ["critical", "error", "warn", "info", "debug", "unknown"] as const;
+export type LogSeverity = (typeof LOG_SEVERITIES)[number];
 
-export type LogFormat =
-  | "cloud-logging"
-  | "json"
-  | "syslog"
-  | "web-access"
-  | "text";
+export const LOG_FORMATS = ["cloud-logging", "json", "syslog", "web-access", "text"] as const;
+export type LogFormat = (typeof LOG_FORMATS)[number];
 
 /** How the severity of an event was determined, for explainability. */
 export type SeveritySource = "field" | "header" | "keyword" | "status-code" | "none";
@@ -43,6 +35,17 @@ export interface ParsedEvent {
   format: LogFormat;
   /** Number of indented / stack-trace lines folded into this entry. */
   continuationLines: number;
+}
+
+/**
+ * The one ordering rule for events everywhere in the engine: by time, with
+ * events that have no timestamp last, then by file name, then by line.
+ */
+export function compareEvents(a: ParsedEvent, b: ParsedEvent): number {
+  const delta = (a.epochMs ?? Number.MAX_SAFE_INTEGER) - (b.epochMs ?? Number.MAX_SAFE_INTEGER);
+  if (delta !== 0) return delta;
+  if (a.sourceFile !== b.sourceFile) return a.sourceFile < b.sourceFile ? -1 : 1;
+  return a.lineNumber - b.lineNumber;
 }
 
 export interface ParseOptions {

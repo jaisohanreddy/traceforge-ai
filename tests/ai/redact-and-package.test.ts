@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { AiCitationError, filterCitations, toInvestigation } from "@/lib/ai/citations";
 import { buildEvidencePackage } from "@/lib/ai/evidence-package";
-import { redact } from "@/lib/ai/redact";
-import { AI_LIMITS, AiEvidencePackageSchema, runbookRef } from "@/lib/ai/schema";
-import { IncidentReportSchema, REPORT_SCHEMA_VERSION } from "@/lib/analysis/report-schema";
-import { serializeReport, withAiInvestigations } from "@/lib/report-export";
+import { redact, Redactor } from "@/lib/ai/redact";
+import { AI_LIMITS, AiEvidencePackageSchema } from "@/lib/ai/schema";
+import { IncidentReportSchema, REPORT_SCHEMA_VERSION, runbookRef } from "@/lib/analysis/report-schema";
+import { ExportedReportSchema, withAiInvestigations } from "@/lib/exported-report";
+import { serializeReport } from "@/lib/report-export";
 import { syntheticIncident, syntheticReport, validInsight } from "./fixtures";
 
 describe("redact", () => {
@@ -29,11 +30,45 @@ describe("redact", () => {
     expect(result.text).toContain(expected);
     expect(result.text).not.toContain(leaked);
     expect(result.count).toBeGreaterThan(0);
+    // Idempotent: the server redacts the browser's output again, which must change nothing.
+    expect(redact(result.text)).toEqual({ text: result.text, count: 0 });
   });
 
   it("keeps ordinary log text, clock times, versions and non-card numbers", () => {
     const line = "2026-12-05T10:00:02Z ERROR service=payments v1.2.3.4.5 retry 3 of 5 at 10:00:02 order 1234567890123 took 1500ms";
     expect(redact(line)).toEqual({ text: line, count: 0 });
+  });
+});
+
+describe("Redactor.deep", () => {
+  /** Every string leaf of a JSON value, with a setter, so a test can poison each one. */
+  function stringLeaves(node: unknown, path: (string | number)[] = []): (string | number)[][] {
+    if (typeof node === "string") return [path];
+    if (Array.isArray(node)) return node.flatMap((child, index) => stringLeaves(child, [...path, index]));
+    if (node && typeof node === "object") return Object.entries(node).flatMap(([key, child]) => stringLeaves(child, [...path, key]));
+    return [];
+  }
+
+  it("redacts a secret placed in any string field of the package", () => {
+    const pkg = buildEvidencePackage(syntheticIncident()).package;
+    const leaves = stringLeaves(pkg);
+    expect(leaves.length).toBeGreaterThan(20);
+    for (const path of leaves) {
+      const poisoned = structuredClone(pkg) as unknown as Record<string | number, unknown>;
+      let parent = poisoned;
+      for (const key of path.slice(0, -1)) parent = parent[key] as Record<string | number, unknown>;
+      parent[path.at(-1)!] = `${String(parent[path.at(-1)!])} password=hunter2 ops@example.com`;
+      const json = JSON.stringify(new Redactor().deep(poisoned));
+      expect(json, `field ${path.join(".")}`).not.toContain("hunter2");
+      expect(json, `field ${path.join(".")}`).not.toContain("ops@example.com");
+    }
+  });
+
+  it("leaves an already-redacted package unchanged, so ids, enums and timestamps still match", () => {
+    const pkg = buildEvidencePackage(syntheticIncident()).package;
+    const redactor = new Redactor();
+    expect(redactor.deep(pkg)).toEqual(pkg);
+    expect(redactor.count).toBe(0);
   });
 });
 
@@ -117,9 +152,16 @@ describe("citation checks", () => {
 
     // A citation that is not in the deterministic report fails validation.
     const forged = { ...investigation, hypotheses: [{ ...investigation.hypotheses[0]!, evidenceIds: ["other.log:1"] }] };
-    expect(IncidentReportSchema.safeParse({ ...report, aiInvestigations: [forged] }).success).toBe(false);
+    expect(ExportedReportSchema.safeParse({ ...report, aiInvestigations: [forged] }).success).toBe(false);
     const forgedRunbook = { ...investigation, hypotheses: [{ ...investigation.hypotheses[0]!, runbookRefs: ["x.md:1-2"] }] };
-    expect(IncidentReportSchema.safeParse({ ...report, aiInvestigations: [forgedRunbook] }).success).toBe(false);
+    expect(ExportedReportSchema.safeParse({ ...report, aiInvestigations: [forgedRunbook] }).success).toBe(false);
+    const unknownIncident = { ...investigation, incidentId: "INC-999" };
+    expect(ExportedReportSchema.safeParse({ ...report, aiInvestigations: [unknownIncident] }).success).toBe(false);
+    // Attaching drops investigations of incidents that are not in the report.
+    expect(withAiInvestigations(report, [unknownIncident]).aiInvestigations).toEqual([]);
+
+    // The deterministic contract knows nothing about AI: it strips the field.
+    expect("aiInvestigations" in IncidentReportSchema.parse(combined)).toBe(false);
   });
 
   it("rejects a response with no hypothesis citing known evidence", () => {

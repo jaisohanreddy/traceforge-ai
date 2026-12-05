@@ -1,20 +1,30 @@
 import { z } from "zod";
-import { AiInvestigationSchema, runbookRef } from "../ai/schema";
+import { ANOMALY_SIGNALS } from "./anomaly-detector";
+import { LOG_FORMATS, LOG_SEVERITIES } from "./parser";
+import { ACTION_KINDS, SECTION_KINDS } from "./runbook-matcher";
+import { TIMESTAMP_ASSUMPTIONS } from "./timestamps";
 
 /**
- * Versioned contract for the exported incident report. Bump the major
- * version for breaking changes so downstream consumers can detect them.
- * 2.1.0 added the optional `aiInvestigations` list; 2.0.0 reports remain
- * valid apart from the version string.
+ * Contract of the deterministic incident report. It has no knowledge of the
+ * optional AI investigation, which builds on it (see exported-report.ts).
+ *
+ * The version covers the exported document. Bump the major version for
+ * breaking changes so downstream consumers can detect them. 2.1.0 added the
+ * optional `aiInvestigations` list of the export; 2.0.0 reports remain valid
+ * apart from the version string.
  */
 export const REPORT_SCHEMA_VERSION = "2.1.0";
 
-export const LogSeveritySchema = z.enum(["critical", "error", "warn", "info", "debug", "unknown"]);
+// Enums are built from the engine's own lists, so the engine's types and the
+// schema that validates its output cannot drift apart.
+export const LogSeveritySchema = z.enum(LOG_SEVERITIES);
 export const IncidentSeverityLevelSchema = z.enum(["critical", "high", "medium", "low"]);
-export const AnomalySignalSchema = z.enum(["critical-severity", "error-severity", "timeout", "repeated-pattern"]);
-export const TimestampAssumptionSchema = z.enum(["none", "assumed-utc", "assumed-year-utc", "inherited"]);
-export const LogFormatSchema = z.enum(["cloud-logging", "json", "syslog", "web-access", "text"]);
-export const ActionKindSchema = z.enum(["investigation", "remediation", "rollback", "general"]);
+export const EvidenceStrengthSchema = z.enum(["low", "medium", "high"]);
+export const AnomalySignalSchema = z.enum(ANOMALY_SIGNALS);
+export const TimestampAssumptionSchema = z.enum(TIMESTAMP_ASSUMPTIONS);
+export const LogFormatSchema = z.enum(LOG_FORMATS);
+export const SectionKindSchema = z.enum(SECTION_KINDS);
+export const ActionKindSchema = z.enum(ACTION_KINDS);
 
 const IsoDateTime = z.iso.datetime();
 
@@ -72,7 +82,7 @@ export const TimelineEntrySchema = z.object({
 export const RunbookMatchSchema = z.object({
   filename: z.string().min(1),
   heading: z.string(),
-  sectionKind: z.enum(["topic", "symptoms", "investigation", "remediation", "rollback", "escalation"]),
+  sectionKind: SectionKindSchema,
   startLine: z.number().int().positive(),
   endLine: z.number().int().positive(),
   score: z.number().min(0).max(1),
@@ -101,7 +111,7 @@ export const IncidentSchema = z.object({
   firstSeen: IsoDateTime.nullable(),
   lastSeen: IsoDateTime.nullable(),
   hypothesis: z.string().min(1),
-  evidenceStrength: z.enum(["low", "medium", "high"]),
+  evidenceStrength: EvidenceStrengthSchema,
   evidenceStrengthReasons: z.array(z.string()),
   anomalousEventCount: z.number().int().positive(),
   signalCount: z.number().int().positive(),
@@ -150,38 +160,18 @@ export const IncidentReportSchema = z.object({
     timeRange: z.object({ start: IsoDateTime, end: IsoDateTime }).nullable(),
   }),
   incidents: z.array(IncidentSchema),
-  /**
-   * Optional AI-assisted hypotheses, added only after the user consented to
-   * send a redacted excerpt. They never change the deterministic fields above
-   * (`analysisMethod` stays "deterministic"); every citation must resolve to
-   * evidence or a runbook match of the same incident.
-   */
-  aiInvestigations: z.array(AiInvestigationSchema).optional(),
-}).superRefine((report, ctx) => {
-  for (const [index, investigation] of (report.aiInvestigations ?? []).entries()) {
-    const incident = report.incidents.find((item) => item.id === investigation.incidentId);
-    const path = ["aiInvestigations", index];
-    if (!incident) {
-      ctx.addIssue({ code: "custom", path, message: `AI investigation refers to unknown incident ${investigation.incidentId}.` });
-      continue;
-    }
-    const evidence = new Set(incident.evidence.map((item) => item.id));
-    const runbooks = new Set(incident.runbookMatches.map(runbookRef));
-    for (const item of [...investigation.hypotheses, ...investigation.nextChecks]) {
-      for (const id of item.evidenceIds) {
-        if (!evidence.has(id)) ctx.addIssue({ code: "custom", path, message: `AI investigation cites unknown evidence ${id}.` });
-      }
-      for (const ref of item.runbookRefs) {
-        if (!runbooks.has(ref)) ctx.addIssue({ code: "custom", path, message: `AI investigation cites unknown runbook section ${ref}.` });
-      }
-    }
-  }
 });
 
 export type IncidentReport = z.infer<typeof IncidentReportSchema>;
+
 export type Incident = z.infer<typeof IncidentSchema>;
 export type Evidence = z.infer<typeof EvidenceSchema>;
 export type TimelineEntry = z.infer<typeof TimelineEntrySchema>;
 export type IncidentAction = z.infer<typeof ActionSchema>;
 export type ActionKind = z.infer<typeof ActionKindSchema>;
 export type IncidentSeverityLevel = z.infer<typeof IncidentSeverityLevelSchema>;
+
+/** `<runbook file>:<startLine>-<endLine>`: how a runbook match is cited. */
+export function runbookRef(match: { filename: string; startLine: number; endLine: number }): string {
+  return `${match.filename}:${match.startLine}-${match.endLine}`;
+}

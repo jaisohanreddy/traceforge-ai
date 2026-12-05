@@ -1,9 +1,8 @@
-import type { Incident } from "@/lib/analysis/report-schema";
+import { runbookRef, type Incident } from "@/lib/analysis/report-schema";
 import type { BuiltEvidencePackage } from "./evidence-package";
 import {
   AI_NOTICE,
   AiInvestigationSchema,
-  runbookRef,
   type AiEvidencePackage,
   type AiInsight,
   type AiInvestigation,

@@ -20,19 +20,31 @@ function getWorker(): Worker | null {
   return worker;
 }
 
+const cancelled = () => new DOMException("The analysis was cancelled.", "AbortError");
+
 /**
  * Runs the analysis off the main thread in a Web Worker so large logs never
  * freeze the interface. Falls back to running in the current thread when
  * workers are unavailable (tests, older browsers) or fail to start.
+ *
+ * Aborting `signal` rejects with an `AbortError` and terminates the worker:
+ * the engine is synchronous and cannot be interrupted, so this is the only way
+ * to stop a cancelled run from delaying the next one, which starts a fresh
+ * worker. The inline fallback cannot be interrupted once it has started.
  */
 export function runAnalysis(
   input: AnalysisInput,
   now: Date = new Date(),
   onProgress?: ProgressListener,
+  signal?: AbortSignal,
 ): Promise<IncidentReport> {
+  if (signal?.aborted) return Promise.reject(cancelled());
   const instance = getWorker();
   if (!instance) {
-    return Promise.resolve().then(() => analyzeWorkspace(input, { now, onProgress }));
+    return Promise.resolve().then(() => {
+      if (signal?.aborted) throw cancelled();
+      return analyzeWorkspace(input, { now, onProgress });
+    });
   }
 
   const id = nextRequestId++;
@@ -40,6 +52,13 @@ export function runAnalysis(
     const cleanup = () => {
       instance.removeEventListener("message", onMessage);
       instance.removeEventListener("error", onError);
+      signal?.removeEventListener("abort", onAbort);
+    };
+    const onAbort = () => {
+      cleanup();
+      instance.terminate();
+      if (worker === instance) worker = null;
+      reject(cancelled());
     };
     const onMessage = (event: MessageEvent<AnalysisResponse | AnalysisProgressMessage>) => {
       if (event.data.id !== id) return;
@@ -55,7 +74,7 @@ export function runAnalysis(
       cleanup();
       // The worker script failed to load or crashed: disable it and retry inline.
       instance.terminate();
-      worker = null;
+      if (worker === instance) worker = null;
       workerUnavailable = true;
       try {
         resolve(analyzeWorkspace(input, { now, onProgress }));
@@ -65,6 +84,7 @@ export function runAnalysis(
     };
     instance.addEventListener("message", onMessage);
     instance.addEventListener("error", onError);
+    signal?.addEventListener("abort", onAbort, { once: true });
     const request: AnalysisRequest = { id, input, nowIso: now.toISOString() };
     instance.postMessage(request);
   });

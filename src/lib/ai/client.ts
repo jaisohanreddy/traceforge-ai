@@ -15,17 +15,23 @@ import {
 const DISABLED: AiStatus = { enabled: false, model: null };
 let statusRequest: Promise<AiStatus> | null = null;
 
-/** Whether the server has AI configured. Any failure means "off". Cached for the page's lifetime. */
+/**
+ * Whether the server has AI configured. A successful answer is cached for the
+ * page's lifetime and shared by concurrent callers; a failure means "off" for
+ * now but is not cached, so a transient error does not hide the feature until
+ * the page is reloaded.
+ */
 export function fetchAiStatus(fetchImpl: typeof fetch = fetch): Promise<AiStatus> {
   statusRequest ??= (async () => {
     try {
       const response = await fetchImpl("/api/ai/status", { cache: "no-store" });
-      if (!response.ok) return DISABLED;
-      const parsed = AiStatusSchema.safeParse(await response.json());
-      return parsed.success ? parsed.data : DISABLED;
+      const parsed = response.ok ? AiStatusSchema.safeParse(await response.json()) : null;
+      if (parsed?.success) return parsed.data;
     } catch {
-      return DISABLED;
+      // Treated as "off" below.
     }
+    statusRequest = null;
+    return DISABLED;
   })();
   return statusRequest;
 }

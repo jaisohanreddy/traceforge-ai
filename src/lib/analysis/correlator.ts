@@ -1,5 +1,5 @@
 import type { AnomalousEvent } from "./anomaly-detector";
-import type { ParsedEvent } from "./parser";
+import { compareEvents, type ParsedEvent } from "./parser";
 
 /** Default maximum quiet gap between related events, in milliseconds. */
 export const DEFAULT_CORRELATION_WINDOW_MS = 5 * 60 * 1000;
@@ -21,21 +21,8 @@ export interface CorrelatedGroup {
   events: AnomalousEvent[];
 }
 
-function byTimeThenPosition(a: AnomalousEvent, b: AnomalousEvent): number {
-  const delta = (a.event.epochMs ?? 0) - (b.event.epochMs ?? 0);
-  if (delta !== 0) return delta;
-  if (a.event.sourceFile !== b.event.sourceFile) {
-    return a.event.sourceFile < b.event.sourceFile ? -1 : 1;
-  }
-  return a.event.lineNumber - b.event.lineNumber;
-}
-
-function byPosition(a: AnomalousEvent, b: AnomalousEvent): number {
-  if (a.event.sourceFile !== b.event.sourceFile) {
-    return a.event.sourceFile < b.event.sourceFile ? -1 : 1;
-  }
-  return a.event.lineNumber - b.event.lineNumber;
-}
+/** Time, then file and line; untimed events (all without a timestamp) fall back to file and line. */
+const byEvent = (a: AnomalousEvent, b: AnomalousEvent): number => compareEvents(a.event, b.event);
 
 /**
  * Groups anomalous events into incident candidates using time windows.
@@ -66,7 +53,7 @@ export function correlateAnomalies(
 
   const clusters: ServiceCluster[] = [];
   for (const [service, items] of timedByService) {
-    items.sort(byTimeThenPosition);
+    items.sort(byEvent);
     let current: ServiceCluster | null = null;
     for (const item of items) {
       const at = item.event.epochMs!;
@@ -100,11 +87,11 @@ export function correlateAnomalies(
     }
   }
   for (const group of groups) {
-    group.events = group.clusters.flatMap((cluster) => cluster.events).sort(byTimeThenPosition);
+    group.events = group.clusters.flatMap((cluster) => cluster.events).sort(byEvent);
   }
 
   for (const [service, items] of untimedByService) {
-    items.sort(byPosition);
+    items.sort(byEvent);
     groups.push({
       timed: false,
       startMs: null,

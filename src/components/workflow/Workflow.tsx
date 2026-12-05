@@ -20,7 +20,9 @@ const SCREEN_TITLES: Record<Step, string> = {
   report: "Investigation report",
 };
 
-const STEPPER: { id: string; label: string; screens: readonly Step[] }[] = [
+type StepperId = "logs" | "runbooks" | "analyze" | "report";
+
+const STEPPER: readonly { id: StepperId; label: string; screens: readonly Step[] }[] = [
   { id: "logs", label: "Logs", screens: ["logs"] },
   { id: "runbooks", label: "Runbooks", screens: ["runbooks"] },
   { id: "analyze", label: "Analyze", screens: ["review", "analyzing"] },
@@ -58,14 +60,19 @@ export function Workflow() {
   }
 
   const currentIndex = STEPPER.findIndex((item) => item.screens.includes(step));
-  const reachable: Record<string, boolean> = {
+  const reachable: Record<StepperId, boolean> = {
     logs: true,
     runbooks: logFiles.length > 0,
     analyze: logFiles.length > 0,
     report: report !== null,
   };
-  const target = (id: string): Step =>
-    id === "analyze" ? (analysis.status === "running" ? "analyzing" : "review") : (id as Step);
+  // The Analyze step opens the progress screen while a run is in flight.
+  const target: Record<StepperId, Step> = {
+    logs: "logs",
+    runbooks: "runbooks",
+    analyze: analysis.status === "running" ? "analyzing" : "review",
+    report: "report",
+  };
 
   return (
     <div className="flex min-h-dvh flex-col">
@@ -103,7 +110,7 @@ export function Workflow() {
                     {enabled ? (
                       <button
                         type="button"
-                        onClick={() => go(target(item.id))}
+                        onClick={() => go(target[item.id])}
                         className="flex items-center gap-2 rounded-md px-1.5 py-1 hover:bg-hover"
                       >
                         {marker}

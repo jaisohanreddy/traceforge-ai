@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { toInvestigation } from "@/lib/ai/citations";
 import { buildEvidencePackage } from "@/lib/ai/evidence-package";
 import { generateInsight, readGeminiConfig } from "@/lib/ai/gemini";
-import { IncidentReportSchema } from "@/lib/analysis/report-schema";
+import { ExportedReportSchema } from "@/lib/exported-report";
 import { syntheticReport } from "./fixtures";
 
 /**
@@ -50,7 +50,7 @@ describe.runIf(live)("Gemini Developer API (live, synthetic data)", () => {
       consentGivenAt: new Date().toISOString(),
       rejectedOnServer: 0,
     });
-    const combined = IncidentReportSchema.parse({ ...report, aiInvestigations: [investigation] });
+    const combined = ExportedReportSchema.parse({ ...report, aiInvestigations: [investigation] });
 
     expect(combined.analysisMethod).toBe("deterministic");
     expect(investigation.hypotheses.length).toBeGreaterThan(0);

@@ -11,7 +11,7 @@ import {
   DEFAULT_CORRELATION_WINDOW_MS,
   type CorrelatedGroup,
 } from "./correlator";
-import { parseLogFile, severityRank, type LogSeverity, type ParsedEvent } from "./parser";
+import { compareEvents, parseLogFile, severityRank, type LogSeverity, type ParsedEvent } from "./parser";
 import {
   IncidentReportSchema,
   REPORT_SCHEMA_VERSION,
@@ -177,13 +177,6 @@ function sampleEvidence(patterns: readonly PatternDraft[], cap: number): Anomalo
   return [...chosen.values()];
 }
 
-function compareEvents(a: ParsedEvent, b: ParsedEvent): number {
-  const delta = (a.epochMs ?? Number.MAX_SAFE_INTEGER) - (b.epochMs ?? Number.MAX_SAFE_INTEGER);
-  if (delta !== 0) return delta;
-  if (a.sourceFile !== b.sourceFile) return a.sourceFile < b.sourceFile ? -1 : 1;
-  return a.lineNumber - b.lineNumber;
-}
-
 const SIGNAL_LABELS: Readonly<Record<AnomalySignal, string>> = {
   "critical-severity": "critical failures",
   "error-severity": "errors",
@@ -242,6 +235,72 @@ function assessStrength(input: {
   if (input.allTimestampsExact) reasons.push("All events carry explicit, timezone-qualified timestamps");
   const strength = reasons.length >= 3 ? "high" : reasons.length === 2 ? "medium" : "low";
   return { strength, reasons };
+}
+
+type RunbookMatchList = ReturnType<typeof matchRunbooks>;
+
+/** The incident's title and its deterministic, explicitly unverified hypothesis. */
+function describeIncident(input: {
+  patterns: readonly PatternDraft[];
+  services: readonly { service: string }[];
+  primaryService: string;
+  firstSeen: string | null;
+  lastSeen: string | null;
+  matches: RunbookMatchList;
+}): { title: string; hypothesis: string } {
+  const { patterns, services, primaryService, firstSeen, lastSeen, matches } = input;
+  const dominant = patterns[0]!;
+  const label = dominantLabel(dominant);
+  const others = services.map((entry) => entry.service).filter((service) => service !== primaryService);
+  const title =
+    `${capitalize(label)} in ${primaryService}` +
+    (others.length > 0 ? ` and ${plural(others.length, "other service")}` : "");
+
+  const topMatch = matches[0];
+  const hypothesis = [
+    `${plural(dominant.members.length, "occurrence")} of ${label} in ${dominant.service} resembling "${clip(dominant.members[0]!.event.message, 160)}"`,
+    others.length > 0 ? `, co-occurring with anomalies in ${others.join(", ")}` : "",
+    firstSeen && lastSeen ? ` between ${firstSeen} and ${lastSeen}` : "",
+    ". ",
+    topMatch
+      ? `The most relevant runbook section is "${topMatch.heading}" in ${topMatch.filename} (lines ${topMatch.startLine}–${topMatch.endLine}, ${Math.round(topMatch.score * 100)}% term coverage). `
+      : "No uploaded runbook section met the relevance threshold. ",
+    "This is a hypothesis for an engineer to verify, not a confirmed root cause.",
+  ].join("");
+  return { title, hypothesis };
+}
+
+/** What the reader must know about how far this incident's findings can be trusted. */
+function listLimitations(input: {
+  timed: boolean;
+  windowMs: number;
+  hasMatches: boolean;
+  eventCount: number;
+  sampledCount: number;
+  patternCount: number;
+  assumptions: ReadonlySet<string>;
+}): string[] {
+  const { timed, windowMs, hasMatches, eventCount, sampledCount, patternCount, assumptions } = input;
+  const limitations = [
+    "Deterministic rule-based analysis; no machine-learning model or LLM was used.",
+    timed
+      ? `Events were correlated using a ${Math.round(windowMs / 1000)}-second quiet-gap window; co-occurrence across services does not prove causation.`
+      : "These events carry no timestamps, so they are grouped by service only and cannot be ordered in time.",
+    "The hypothesis combines log evidence with runbook text similarity and must be verified by an engineer.",
+    hasMatches
+      ? "Runbook steps are quoted verbatim from uploaded files; review them before execution."
+      : `No runbook section shared at least ${MIN_MATCHED_TERMS} terms and ${Math.round(MIN_MATCH_SCORE * 100)}% term coverage with this incident.`,
+  ];
+  if (eventCount > sampledCount) {
+    limitations.push(`Evidence shows ${sampledCount} representative events of ${eventCount}; all counts include every event.`);
+  }
+  if (patternCount > MAX_PATTERNS_PER_INCIDENT) {
+    limitations.push(`Only the ${MAX_PATTERNS_PER_INCIDENT} most significant of ${patternCount} failure patterns are listed.`);
+  }
+  if (assumptions.has("assumed-utc")) limitations.push("Some timestamps had no timezone and were interpreted as UTC.");
+  if (assumptions.has("assumed-year-utc")) limitations.push("Syslog timestamps omit the year; it was inferred from the analysis date.");
+  if (assumptions.has("inherited")) limitations.push("Some lines without timestamps inherited the preceding line's timestamp.");
+  return limitations;
 }
 
 function buildIncident(
@@ -346,46 +405,18 @@ function buildIncident(
       evidenceId: kind === "anomaly" ? event.id : null,
     }));
 
-  const dominant = patterns[0]!;
-  const label = dominantLabel(dominant);
-  const others = services.map((entry) => entry.service).filter((service) => service !== primaryService);
-  const title =
-    `${capitalize(label)} in ${primaryService}` +
-    (others.length > 0 ? ` and ${plural(others.length, "other service")}` : "");
-
   const firstSeen = isoOrNull(group.startMs);
   const lastSeen = isoOrNull(group.endMs);
-  const topMatch = matches[0];
-  const hypothesis = [
-    `${plural(dominant.members.length, "occurrence")} of ${label} in ${dominant.service} resembling "${clip(dominant.members[0]!.event.message, 160)}"`,
-    others.length > 0 ? `, co-occurring with anomalies in ${others.join(", ")}` : "",
-    firstSeen && lastSeen ? ` between ${firstSeen} and ${lastSeen}` : "",
-    ". ",
-    topMatch
-      ? `The most relevant runbook section is "${topMatch.heading}" in ${topMatch.filename} (lines ${topMatch.startLine}–${topMatch.endLine}, ${Math.round(topMatch.score * 100)}% term coverage). `
-      : "No uploaded runbook section met the relevance threshold. ",
-    "This is a hypothesis for an engineer to verify, not a confirmed root cause.",
-  ].join("");
-
-  const limitations = [
-    "Deterministic rule-based analysis; no machine-learning model or LLM was used.",
-    group.timed
-      ? `Events were correlated using a ${Math.round(windowMs / 1000)}-second quiet-gap window; co-occurrence across services does not prove causation.`
-      : "These events carry no timestamps, so they are grouped by service only and cannot be ordered in time.",
-    "The hypothesis combines log evidence with runbook text similarity and must be verified by an engineer.",
-    matches.length > 0
-      ? "Runbook steps are quoted verbatim from uploaded files; review them before execution."
-      : `No runbook section shared at least ${MIN_MATCHED_TERMS} terms and ${Math.round(MIN_MATCH_SCORE * 100)}% term coverage with this incident.`,
-  ];
-  if (group.events.length > sampled.length) {
-    limitations.push(`Evidence shows ${sampled.length} representative events of ${group.events.length}; all counts include every event.`);
-  }
-  if (patterns.length > MAX_PATTERNS_PER_INCIDENT) {
-    limitations.push(`Only the ${MAX_PATTERNS_PER_INCIDENT} most significant of ${patterns.length} failure patterns are listed.`);
-  }
-  if (assumptions.has("assumed-utc")) limitations.push("Some timestamps had no timezone and were interpreted as UTC.");
-  if (assumptions.has("assumed-year-utc")) limitations.push("Syslog timestamps omit the year; it was inferred from the analysis date.");
-  if (assumptions.has("inherited")) limitations.push("Some lines without timestamps inherited the preceding line's timestamp.");
+  const { title, hypothesis } = describeIncident({ patterns, services, primaryService, firstSeen, lastSeen, matches });
+  const limitations = listLimitations({
+    timed: group.timed,
+    windowMs,
+    hasMatches: matches.length > 0,
+    eventCount: group.events.length,
+    sampledCount: sampled.length,
+    patternCount: patterns.length,
+    assumptions,
+  });
 
   return {
     title,

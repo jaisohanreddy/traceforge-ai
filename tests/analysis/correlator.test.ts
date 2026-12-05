@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { detectAnomalies } from "@/lib/analysis/anomaly-detector";
 import { ContextIndex, correlateAnomalies } from "@/lib/analysis/correlator";
-import { parseLogFile } from "@/lib/analysis/parser";
+import { compareEvents, parseLogFile, type ParsedEvent } from "@/lib/analysis/parser";
 
 const options = { referenceDate: new Date("2026-12-05T12:00:00Z") };
 const MINUTE = 60_000;
@@ -89,5 +89,26 @@ describe("ContextIndex", () => {
     const result = new ContextIndex(events, new Set()).within(start, start + 10_000, 5 * MINUTE, 10);
     expect(result.total).toBe(1);
     expect(result.events[0]?.lineNumber).toBe(2);
+  });
+});
+
+describe("compareEvents (the engine's single ordering rule)", () => {
+  const event = (sourceFile: string, lineNumber: number, epochMs: number | null): ParsedEvent => ({
+    id: `${sourceFile}:${lineNumber}`,
+    sourceFile,
+    lineNumber,
+    epochMs,
+    timestampAssumption: epochMs === null ? null : "none",
+    severity: "error",
+    severitySource: "header",
+    service: "svc",
+    message: "m",
+    format: "text",
+    continuationLines: 0,
+  });
+
+  it("orders by time, puts untimed events last, then breaks ties by file and line", () => {
+    const events = [event("b.log", 1, null), event("a.log", 9, 2_000), event("b.log", 2, 1_000), event("a.log", 3, 1_000), event("a.log", 1, null)];
+    expect(events.sort(compareEvents).map((item) => item.id)).toEqual(["a.log:3", "b.log:2", "a.log:9", "a.log:1", "b.log:1"]);
   });
 });

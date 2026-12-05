@@ -1,4 +1,10 @@
 import { z } from "zod";
+import {
+  EvidenceStrengthSchema,
+  IncidentSeverityLevelSchema,
+  LogSeveritySchema,
+  SectionKindSchema,
+} from "@/lib/analysis/report-schema";
 
 /**
  * Contracts for the optional AI-assisted investigation.
@@ -37,22 +43,21 @@ export const PatternRefId = z.string().regex(/^P\d{1,3}$/);
 export const RunbookRefId = z.string().regex(/^R\d{1,3}$/);
 
 const Text = (max: number) => z.string().max(max);
-const Severity = z.enum(["critical", "error", "warn", "info", "debug", "unknown"]);
 
 export const AiEvidencePackageSchema = z.object({
   version: z.literal(1),
   incident: z.object({
     title: Text(AI_LIMITS.textChars),
-    severity: z.enum(["critical", "high", "medium", "low"]),
+    severity: IncidentSeverityLevelSchema,
     primaryService: Text(AI_LIMITS.textChars),
     services: z
-      .array(z.object({ name: Text(AI_LIMITS.textChars), anomalousEvents: z.number().int().nonnegative(), maxSeverity: Severity }))
+      .array(z.object({ name: Text(AI_LIMITS.textChars), anomalousEvents: z.number().int().nonnegative(), maxSeverity: LogSeveritySchema }))
       .max(AI_LIMITS.maxServices),
     timed: z.boolean(),
     firstSeen: z.string().max(40).nullable(),
     lastSeen: z.string().max(40).nullable(),
     anomalousEventCount: z.number().int().nonnegative(),
-    evidenceStrength: z.enum(["low", "medium", "high"]),
+    evidenceStrength: EvidenceStrengthSchema,
     severityReasons: z.array(Text(AI_LIMITS.textChars)).max(AI_LIMITS.maxReasons),
     deterministicHypothesis: Text(AI_LIMITS.hypothesisChars),
   }),
@@ -61,7 +66,7 @@ export const AiEvidencePackageSchema = z.object({
       z.object({
         id: EvidenceRefId,
         service: Text(AI_LIMITS.textChars),
-        severity: Severity,
+        severity: LogSeveritySchema,
         timestamp: z.string().max(40).nullable(),
         signals: z.array(z.string().max(40)).max(4),
         patternId: PatternRefId.nullable(),
@@ -78,7 +83,7 @@ export const AiEvidencePackageSchema = z.object({
       z.object({
         id: RunbookRefId,
         heading: Text(AI_LIMITS.textChars),
-        sectionKind: z.string().max(20),
+        sectionKind: SectionKindSchema,
         score: z.number().min(0).max(1),
         steps: z.array(Text(AI_LIMITS.templateChars)).max(AI_LIMITS.maxStepsPerSection),
       }),
@@ -200,11 +205,6 @@ export type AiInvestigateResponse = z.infer<typeof AiInvestigateResponseSchema>;
 
 export const AiStatusSchema = z.object({ enabled: z.boolean(), model: z.string().max(80).nullable() });
 export type AiStatus = z.infer<typeof AiStatusSchema>;
-
-/** `<runbook file>:<startLine>-<endLine>`, matching a deterministic runbook match. */
-export function runbookRef(match: { filename: string; startLine: number; endLine: number }): string {
-  return `${match.filename}:${match.startLine}-${match.endLine}`;
-}
 
 export const AI_NOTICE =
   "AI-generated hypotheses from a redacted excerpt. Unverified: confirm against the cited evidence before acting. The deterministic findings remain the source of truth.";

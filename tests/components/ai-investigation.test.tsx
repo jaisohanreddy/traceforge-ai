@@ -108,6 +108,32 @@ describe("AI-assisted investigation", () => {
     expect(screen.getByRole("heading", { name: "Recommended next action" })).toBeTruthy();
   });
 
+  it.each([
+    ["Google is unavailable", 502, { ok: false, code: "upstream", message: "Gemini is unavailable. Google: UNAVAILABLE: The model is overloaded." }],
+    ["Gemini times out", 504, { ok: false, code: "timeout", message: "Gemini did not respond in time." }],
+  ] as const)("shows AI unavailable when %s, adds no AI output and keeps the deterministic report", async (_case, status, body) => {
+    serve({ enabled: true }, { status, body });
+    renderPanel();
+    fireEvent.click(await screen.findByRole("button", { name: "Review what would be sent" }));
+    fireEvent.click(screen.getByLabelText(/I agree to send/));
+    fireEvent.click(screen.getByRole("button", { name: "Send to Gemini" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(alert.textContent).toMatch(/AI unavailable/);
+    expect(alert.textContent).toContain(body.message);
+    expect(alert.textContent).toMatch(/deterministic findings on this page are unaffected/);
+    expect(investigateCalls()).toHaveLength(1);
+    // Nothing AI-generated is shown when the request fails (the "AI hypothesis"
+    // tag labels the section itself, so it is present either way).
+    const section = screen.getByRole("region", { name: "AI-assisted investigation" });
+    expect(within(section).queryByText(/AI confidence/)).toBeNull();
+    expect(within(section).queryByText(validInsight().summary)).toBeNull();
+    expect(within(section).queryByRole("link", { name: /Evidence/ })).toBeNull();
+    expect(within(section).queryByRole("button", { name: "Ask again" })).toBeNull();
+    expect(screen.getByRole("heading", { name: "Probable cause" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "Recommended next action" })).toBeTruthy();
+  });
+
   it("discards an answer citing evidence that is not in the report", async () => {
     serve(
       { enabled: true },

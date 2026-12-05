@@ -27,6 +27,8 @@ export interface RedactionResult {
 }
 
 const placeholder = (kind: RedactionKind) => `[redacted-${kind}]`;
+/** Lookahead that skips a value which is already a placeholder, so redacting twice changes nothing. */
+const NOT_PLACEHOLDER = "(?![\"']?\\[redacted-)";
 
 /** Names whose values are treated as secrets in `name=value` and `"name": "value"` pairs. */
 const SECRET_NAMES =
@@ -68,7 +70,10 @@ const RULES: readonly Rule[] = [
   // Authorization: Bearer xyz / Basic xyz / any scheme and value
   {
     kind: "authorization",
-    pattern: /\b((?:proxy-)?authorization["']?\s*[:=]\s*["']?)(?:(?:bearer|basic|digest|token|negotiate)\s+)?[^\s"',;]+/gi,
+    pattern: new RegExp(
+      `\\b((?:proxy-)?authorization["']?\\s*[:=]\\s*["']?)${NOT_PLACEHOLDER}(?:(?:bearer|basic|digest|token|negotiate)\\s+)?[^\\s"',;]+`,
+      "gi",
+    ),
     replace: (_match, prefix) => `${prefix}${placeholder("authorization")}`,
   },
   { kind: "authorization", pattern: /\bbearer\s+[A-Za-z0-9._~+/=-]{8,}/gi },
@@ -82,7 +87,7 @@ const RULES: readonly Rule[] = [
   // password=..., "token": "...", api_key: ..., also in query strings.
   {
     kind: "secret",
-    pattern: new RegExp(`(["']?\\b(?:${SECRET_NAMES})\\b["']?\\s*[:=]\\s*)("[^"]*"|'[^']*'|[^\\s,;&"'}\\]]+)`, "gi"),
+    pattern: new RegExp(`(["']?\\b(?:${SECRET_NAMES})\\b["']?\\s*[:=]\\s*)${NOT_PLACEHOLDER}("[^"]*"|'[^']*'|[^\\s,;&"'}\\]]+)`, "gi"),
     replace: (_match, prefix, value) => {
       const quote = value.startsWith('"') || value.startsWith("'") ? value[0] : "";
       return `${prefix}${quote}${placeholder("secret")}${quote}`;
@@ -128,14 +133,34 @@ export function redact(input: string): RedactionResult {
   return { text, count };
 }
 
-/** Redacts every string with a shared counter. */
+/** Redacts strings with a shared counter. */
 export class Redactor {
   count = 0;
 
+  /** Redacts, then clips, so a value is never cut in a way that hides a secret from the rules. */
   text(value: string, maxChars?: number): string {
     const result = redact(value);
     this.count += result.count;
     if (maxChars === undefined || result.text.length <= maxChars) return result.text;
     return `${result.text.slice(0, maxChars - 1)}…`;
+  }
+
+  /**
+   * Returns a copy of a JSON-like value with every string redacted, however
+   * deeply nested, so a field added to a payload later is covered too. Ids,
+   * enum values and ISO timestamps contain nothing the rules match, so they
+   * pass through unchanged.
+   */
+  deep<T>(value: T): T {
+    const walk = (node: unknown): unknown => {
+      if (typeof node === "string") return this.text(node);
+      if (Array.isArray(node)) return node.map(walk);
+      if (node !== null && typeof node === "object") {
+        return Object.fromEntries(Object.entries(node).map(([key, child]) => [key, walk(child)]));
+      }
+      return node;
+    };
+    // `walk` preserves the shape: it only replaces strings with strings.
+    return walk(value) as T;
   }
 }

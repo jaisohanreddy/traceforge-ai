@@ -1,3 +1,4 @@
+import { z } from "zod";
 import { filterCitations, packageIds } from "@/lib/ai/citations";
 import { generateInsight, GeminiError, readGeminiConfig } from "@/lib/ai/gemini";
 import { requestBudget } from "@/lib/ai/rate-limit";
@@ -6,7 +7,6 @@ import {
   AI_LIMITS,
   AiInvestigateRequestSchema,
   type AiErrorCode,
-  type AiEvidencePackage,
   type AiInvestigateResponse,
 } from "@/lib/ai/schema";
 
@@ -29,40 +29,22 @@ function fail(code: AiErrorCode, message: string): Response {
   return Response.json(body, { status: STATUS[code], headers: { "Cache-Control": "no-store" } });
 }
 
-/** Only this app's own pages may spend the free quota. */
+/**
+ * Only this app's own pages may spend the free quota. Browsers send
+ * `Sec-Fetch-Site` and `Origin`; both must point at this host. Client-supplied
+ * forwarding headers are not trusted. (This stops other websites, not
+ * non-browser clients; the feature is for local development.)
+ */
 function sameOrigin(request: Request): boolean {
-  if (request.headers.get("sec-fetch-site") && request.headers.get("sec-fetch-site") !== "same-origin") return false;
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite && fetchSite !== "same-origin") return false;
   const origin = request.headers.get("origin");
   if (!origin) return true;
-  try {
-    return new URL(origin).host === (request.headers.get("x-forwarded-host") ?? request.headers.get("host"));
-  } catch {
-    return false;
-  }
+  return URL.canParse(origin) && new URL(origin).host === request.headers.get("host");
 }
 
-/** Redacts the package again on the server, in case a client skipped it. */
-function redactPackage(pkg: AiEvidencePackage): AiEvidencePackage {
-  const r = new Redactor();
-  return {
-    ...pkg,
-    incident: {
-      ...pkg.incident,
-      title: r.text(pkg.incident.title),
-      primaryService: r.text(pkg.incident.primaryService),
-      services: pkg.incident.services.map((service) => ({ ...service, name: r.text(service.name) })),
-      severityReasons: pkg.incident.severityReasons.map((reason) => r.text(reason)),
-      deterministicHypothesis: r.text(pkg.incident.deterministicHypothesis),
-    },
-    evidence: pkg.evidence.map((item) => ({ ...item, service: r.text(item.service), message: r.text(item.message) })),
-    patterns: pkg.patterns.map((pattern) => ({ ...pattern, service: r.text(pattern.service), template: r.text(pattern.template) })),
-    runbookSections: pkg.runbookSections.map((section) => ({
-      ...section,
-      heading: r.text(section.heading),
-      steps: section.steps.map((step) => r.text(step)),
-    })),
-  };
-}
+/** Checked before the full schema, so a missing consent gets its own error code. */
+const ConsentSchema = z.object({ consent: z.literal(true) });
 
 async function readBody(request: Request): Promise<string | null> {
   const declared = Number(request.headers.get("content-length") ?? "0");
@@ -92,7 +74,7 @@ export async function POST(request: Request): Promise<Response> {
   } catch {
     return fail("invalid-request", "The request body is not valid JSON.");
   }
-  if ((json as { consent?: unknown } | null)?.consent !== true) {
+  if (!ConsentSchema.safeParse(json).success) {
     return fail("consent-required", "Explicit consent is required for each request before anything is sent to Gemini.");
   }
   const parsed = AiInvestigateRequestSchema.safeParse(json);
@@ -101,7 +83,8 @@ export async function POST(request: Request): Promise<Response> {
   const release = requestBudget.acquire();
   if (!release) return fail("rate-limited", "Too many AI requests from this server. Wait a minute and try again.");
   try {
-    const pkg = redactPackage(parsed.data.package);
+    // Redact again on the server, every string field, in case a client skipped it.
+    const pkg = new Redactor().deep(parsed.data.package);
     const insight = await generateInsight(config, pkg, { signal: request.signal });
     const ids = packageIds(pkg);
     const { value, rejected } = filterCitations(insight, ids.evidence, ids.runbooks);

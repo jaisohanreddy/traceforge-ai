@@ -80,6 +80,25 @@ describe("generateInsight", () => {
     await expect(generateInsight(config, pkg(), { fetchImpl, retryDelayMs: 0 })).rejects.toMatchObject({ code: "timeout" });
   });
 
+  it("gives up on a persistent 503 after one retry, with Google's reason and no insight", async () => {
+    const fetchImpl = vi.fn(async () => errorResponse(503, "UNAVAILABLE"));
+    const failure = generateInsight(config, pkg(), { fetchImpl, retryDelayMs: 0 });
+    await expect(failure).rejects.toBeInstanceOf(GeminiError);
+    await expect(failure).rejects.toMatchObject({ code: "upstream", status: 503, message: expect.stringContaining("Gemini is unavailable. Google: UNAVAILABLE") });
+    expect(fetchImpl).toHaveBeenCalledTimes(GEMINI_LIMITS.maxAttempts);
+  });
+
+  it("retries a timeout once, then reports it", async () => {
+    const fetchImpl = vi.fn(async () => {
+      throw Object.assign(new Error("timed out"), { name: "TimeoutError" });
+    });
+    await expect(generateInsight(config, pkg(), { fetchImpl, retryDelayMs: 0 })).rejects.toMatchObject({
+      code: "timeout",
+      message: "Gemini did not respond in time.",
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(GEMINI_LIMITS.maxAttempts);
+  });
+
   it.each([
     ["not JSON", new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "Sure! Here" }] }, finishReason: "STOP" }] })), "invalid-response"],
     ["wrong shape", geminiResponse({ summary: "x", hypotheses: [] }), "invalid-response"],
@@ -87,8 +106,18 @@ describe("generateInsight", () => {
     ["safety stop", geminiResponse(validInsight(), { finishReason: "SAFETY" }), "blocked"],
     ["blocked prompt", new Response(JSON.stringify({ promptFeedback: { blockReason: "OTHER" } })), "blocked"],
     ["bad key", errorResponse(400, "INVALID_ARGUMENT"), "upstream"],
+    ["non-JSON body", new Response("<html>gateway</html>", { status: 200 }), "invalid-response"],
+    ["parts that are not a list", new Response(JSON.stringify({ candidates: [{ content: { parts: "text" } }] })), "invalid-response"],
+    ["a JSON array", new Response(JSON.stringify([1, 2])), "invalid-response"],
+    ["no candidates", new Response(JSON.stringify({ candidates: [] })), "invalid-response"],
   ])("rejects a %s response", async (_name, response, code) => {
     await expect(generateInsight(config, pkg(), { fetchImpl: async () => response })).rejects.toMatchObject({ code });
+  });
+
+  it("falls back to the HTTP status when Google's error body is malformed", async () => {
+    const malformed = new Response(JSON.stringify({ error: { status: 42, message: ["x"] } }), { status: 403 });
+    const error = await generateInsight(config, pkg(), { fetchImpl: async () => malformed }).catch((e) => e);
+    expect(error.message).toBe("Gemini refused the API key. Google: HTTP 403");
   });
 
   it("passes on Google's error text, sanitised, and never the key", async () => {
@@ -192,6 +221,10 @@ describe("API routes", () => {
       ["a cross-site request", { consent: true, package: pkg() }, { origin: "https://evil.example", "sec-fetch-site": "cross-site" }, 403, "forbidden-origin"],
       ["an oversized body", JSON.stringify({ consent: true, padding: "x".repeat(60_000) }), {}, 413, "payload-too-large"],
       ["invalid JSON", "{", {}, 400, "invalid-request"],
+      ["a spoofed forwarding header", { consent: true, package: pkg() }, { origin: "https://evil.example", "x-forwarded-host": "evil.example" }, 403, "forbidden-origin"],
+      ["a malformed origin", { consent: true, package: pkg() }, { origin: "not a url" }, 403, "forbidden-origin"],
+      ["a non-JSON content type", "consent=true", { "content-type": "application/x-www-form-urlencoded" }, 400, "invalid-request"],
+      ["consent given as a string", { consent: "true", package: pkg() }, {}, 400, "consent-required"],
     ])("rejects %s before calling Gemini", async (_name, body, headers, status, code) => {
       const response = await investigate(body, headers);
       expect(response.status).toBe(status);
@@ -241,6 +274,33 @@ describe("API routes", () => {
       expect(logged).toContain("HTTP 429");
       expect(logged).not.toContain(FAKE_KEY);
       expect(logged).not.toContain("payments");
+    });
+
+    it("answers a persistent Google 503 with an error and no AI output", async () => {
+      // A fresh response per attempt, as real fetch gives.
+      fetchMock.mockImplementation(async () => errorResponse(503, "UNAVAILABLE"));
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const response = await investigate({ consent: true, package: pkg() });
+      const text = await response.text();
+      expect(response.status).toBe(502);
+      const body = JSON.parse(text);
+      expect(body).toMatchObject({ ok: false, code: "upstream" });
+      expect(body.message).toContain("Gemini is unavailable. Google: UNAVAILABLE");
+      expect(Object.keys(body).sort()).toEqual(["code", "message", "ok"]);
+      expect(text).not.toContain(FAKE_KEY);
+      expect(fetchMock).toHaveBeenCalledTimes(2);
+      expect(warn.mock.calls.flat().join(" ")).toContain("upstream (HTTP 503)");
+    });
+
+    it("does not leak internal error text when the Gemini call throws", async () => {
+      fetchMock.mockImplementation(() => {
+        throw new RangeError(`internal state with ${FAKE_KEY}`);
+      });
+      const response = await investigate({ consent: true, package: pkg() });
+      const text = await response.text();
+      expect(response.status).toBe(502);
+      expect(JSON.parse(text)).toEqual({ ok: false, code: "upstream", message: "Could not reach the Gemini API." });
+      expect(text).not.toContain(FAKE_KEY);
     });
 
     it("rejects an answer whose hypotheses all cite unknown evidence", async () => {

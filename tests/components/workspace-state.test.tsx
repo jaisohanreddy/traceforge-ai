@@ -19,10 +19,12 @@ const pending: Array<{
   reject: (error: unknown) => void;
   input: Parameters<typeof analyzeWorkspace>[0];
   onProgress?: ProgressListener;
+  signal?: AbortSignal;
 }> = [];
 vi.mock("@/lib/analysis/run-analysis", () => ({
-  runAnalysis: (input: Parameters<typeof analyzeWorkspace>[0], _now?: Date, onProgress?: ProgressListener) =>
-    new Promise<IncidentReport>((resolve, reject) => pending.push({ resolve, reject, input, onProgress })),
+  // Ignores its signal on purpose: a late result must still be discarded by the context itself.
+  runAnalysis: (input: Parameters<typeof analyzeWorkspace>[0], _now?: Date, onProgress?: ProgressListener, signal?: AbortSignal) =>
+    new Promise<IncidentReport>((resolve, reject) => pending.push({ resolve, reject, input, onProgress, signal })),
 }));
 
 afterEach(() => {
@@ -52,6 +54,7 @@ describe("WorkspaceContext single source of truth", () => {
     // The user removes a file while the worker is still running.
     const removed = result.current.logFiles.find((item) => item.name === "checkout-platform.log")!;
     act(() => result.current.removeArtifact("system-log", removed.id));
+    expect(pending[0]!.signal?.aborted).toBe(true);
 
     await act(async () => {
       settle();
@@ -150,6 +153,7 @@ describe("WorkspaceContext workflow actions", () => {
     act(() => void result.current.runAnalysis());
     act(() => result.current.cancelAnalysis());
     expect(result.current.analysis.status).toBe("idle");
+    expect(pending[0]!.signal?.aborted).toBe(true);
     await act(async () => settle(0));
     expect(result.current.report).toBeNull();
 
@@ -158,11 +162,27 @@ describe("WorkspaceContext workflow actions", () => {
       run = result.current.runAnalysis();
     });
     expect(pending).toHaveLength(2);
+    expect(pending[1]!.signal?.aborted).toBe(false);
     await act(async () => {
       settle(1);
       await run;
     });
     expect(result.current.report).not.toBeNull();
+  });
+
+  it("treats the AbortError of a cancelled run as a cancellation, not a failure", async () => {
+    const { result } = await staged();
+    let run!: Promise<IncidentReport | null>;
+    act(() => {
+      run = result.current.runAnalysis();
+    });
+    act(() => result.current.cancelAnalysis());
+    await act(async () => {
+      pending[0]!.reject(new DOMException("The analysis was cancelled.", "AbortError"));
+      expect(await run).toBeNull();
+    });
+    expect(result.current.analysis.status).toBe("idle");
+    expect(result.current.report).toBeNull();
   });
 
   it("records only progress the engine reported, and keeps it after completion", async () => {
