@@ -1,6 +1,7 @@
-import type { AnalysisRequest, AnalysisResponse } from "./analysis.worker";
+import type { AnalysisProgressMessage, AnalysisRequest, AnalysisResponse } from "./analysis.worker";
 import { analyzeWorkspace, type AnalysisInput } from "./incident-engine";
 import type { IncidentReport } from "./report-schema";
+import type { ProgressListener } from "./stages";
 
 let worker: Worker | null = null;
 let workerUnavailable = false;
@@ -24,10 +25,14 @@ function getWorker(): Worker | null {
  * freeze the interface. Falls back to running in the current thread when
  * workers are unavailable (tests, older browsers) or fail to start.
  */
-export function runAnalysis(input: AnalysisInput, now: Date = new Date()): Promise<IncidentReport> {
+export function runAnalysis(
+  input: AnalysisInput,
+  now: Date = new Date(),
+  onProgress?: ProgressListener,
+): Promise<IncidentReport> {
   const instance = getWorker();
   if (!instance) {
-    return Promise.resolve().then(() => analyzeWorkspace(input, { now }));
+    return Promise.resolve().then(() => analyzeWorkspace(input, { now, onProgress }));
   }
 
   const id = nextRequestId++;
@@ -36,8 +41,12 @@ export function runAnalysis(input: AnalysisInput, now: Date = new Date()): Promi
       instance.removeEventListener("message", onMessage);
       instance.removeEventListener("error", onError);
     };
-    const onMessage = (event: MessageEvent<AnalysisResponse>) => {
+    const onMessage = (event: MessageEvent<AnalysisResponse | AnalysisProgressMessage>) => {
       if (event.data.id !== id) return;
+      if ("progress" in event.data) {
+        onProgress?.(event.data.progress);
+        return;
+      }
       cleanup();
       if (event.data.ok) resolve(event.data.report);
       else reject(new Error(event.data.error));
@@ -49,7 +58,7 @@ export function runAnalysis(input: AnalysisInput, now: Date = new Date()): Promi
       worker = null;
       workerUnavailable = true;
       try {
-        resolve(analyzeWorkspace(input, { now }));
+        resolve(analyzeWorkspace(input, { now, onProgress }));
       } catch (error) {
         reject(error instanceof Error ? error : new Error("Analysis failed."));
       }

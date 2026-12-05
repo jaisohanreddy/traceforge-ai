@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   detectAnomalies,
   REPEAT_THRESHOLD,
@@ -26,6 +27,7 @@ import {
   MIN_MATCHED_TERMS,
   type RunbookIndex,
 } from "./runbook-matcher";
+import type { AnalysisStageId, ProgressListener } from "./stages";
 import { tokenize, toMessageTemplate } from "./text";
 import { toIso } from "./timestamps";
 
@@ -48,6 +50,42 @@ export interface AnalysisOptions {
   now?: Date;
   correlationWindowMs?: number;
   maxEvidenceSamples?: number;
+  /** Receives real stage start/finish events as the pipeline runs. */
+  onProgress?: ProgressListener;
+}
+
+const AnalysisFileInputSchema = z.object({
+  name: z.string().trim().min(1, "Every input file needs a name."),
+  content: z.string(),
+  contentHash: z.string().nullable().optional(),
+});
+
+/** Validates the payload crossing the main-thread/worker boundary. */
+const AnalysisInputSchema = z
+  .object({ logs: z.array(AnalysisFileInputSchema), runbooks: z.array(AnalysisFileInputSchema) })
+  .superRefine((input, ctx) => {
+    for (const channel of ["logs", "runbooks"] as const) {
+      const seen = new Set<string>();
+      for (const file of input[channel]) {
+        if (seen.has(file.name)) {
+          ctx.addIssue({ code: "custom", message: `Duplicate input file name "${file.name}": citations would be ambiguous.` });
+        }
+        seen.add(file.name);
+      }
+    }
+  });
+
+const clock = (): number => globalThis.performance?.now() ?? Date.now();
+
+/** Wraps a pipeline stage so its start and finish are reported with real timings. */
+function stageRunner(onProgress: ProgressListener | undefined) {
+  return function runStage<T>(stage: AnalysisStageId, work: () => T, detail?: (result: T) => string): T {
+    const started = clock();
+    onProgress?.({ stage, status: "running", fraction: 0 });
+    const result = work();
+    onProgress?.({ stage, status: "done", elapsedMs: clock() - started, detail: detail?.(result) });
+    return result;
+  };
 }
 
 export const DEFAULT_MAX_EVIDENCE_SAMPLES = 24;
@@ -407,86 +445,123 @@ export function analyzeWorkspace(
   const windowMs = options.correlationWindowMs ?? DEFAULT_CORRELATION_WINDOW_MS;
   const evidenceCap = options.maxEvidenceSamples ?? DEFAULT_MAX_EVIDENCE_SAMPLES;
 
-  const perFile = input.logs.map((log) => ({
-    log,
-    events: parseLogFile(log.name, log.content, { referenceDate: now }),
-  }));
+  const onProgress = options.onProgress;
+  const runStage = stageRunner(onProgress);
+
+  runStage(
+    "validate",
+    () => {
+      const checked = AnalysisInputSchema.safeParse(input);
+      if (!checked.success) throw new Error(checked.error.issues[0]?.message ?? "Invalid analysis input.");
+    },
+    () => `${plural(input.logs.length, "log file")}, ${plural(input.runbooks.length, "runbook")}`,
+  );
+
+  const perFile = runStage(
+    "parse",
+    () =>
+      input.logs.map((log, index) => {
+        onProgress?.({ stage: "parse", status: "running", fraction: index / Math.max(1, input.logs.length), detail: log.name });
+        return { log, events: parseLogFile(log.name, log.content, { referenceDate: now }) };
+      }),
+    (files) => plural(files.reduce((sum, file) => sum + file.events.length, 0), "event"),
+  );
   const events = perFile.flatMap((entry) => entry.events);
 
-  const detection = detectAnomalies(events);
-  const groups = correlateAnomalies(detection.anomalousEvents, windowMs);
-  const runbookIndex = indexRunbooks(input.runbooks);
-  const anomalousIds = new Set(detection.anomalousEvents.map((item) => item.event.id));
-  const contextIndex = new ContextIndex(events, anomalousIds);
+  const detection = runStage(
+    "detect",
+    () => detectAnomalies(events),
+    (result) => plural(result.anomalousEvents.length, "anomalous event"),
+  );
+  const groups = runStage(
+    "correlate",
+    () => correlateAnomalies(detection.anomalousEvents, windowMs),
+    (result) => plural(result.length, "incident"),
+  );
 
-  const drafts = groups
-    .map((group) => buildIncident(group, runbookIndex, contextIndex, windowMs, evidenceCap))
-    .sort(
-      (a, b) =>
-        INCIDENT_SEVERITY_RANK[b.severity] - INCIDENT_SEVERITY_RANK[a.severity] ||
-        (a.firstSeen ?? "￿").localeCompare(b.firstSeen ?? "￿") ||
-        a.primaryService.localeCompare(b.primaryService),
-    );
-  const incidents = drafts.map((draft, index) => ({
-    id: `INC-${String(index + 1).padStart(3, "0")}`,
-    ...draft,
-  }));
+  const incidents = runStage(
+    "match",
+    () => {
+      const runbookIndex = indexRunbooks(input.runbooks);
+      const anomalousIds = new Set(detection.anomalousEvents.map((item) => item.event.id));
+      const contextIndex = new ContextIndex(events, anomalousIds);
+      const drafts = groups
+        .map((group) => buildIncident(group, runbookIndex, contextIndex, windowMs, evidenceCap))
+        .sort(
+          (a, b) =>
+            INCIDENT_SEVERITY_RANK[b.severity] - INCIDENT_SEVERITY_RANK[a.severity] ||
+            (a.firstSeen ?? "￿").localeCompare(b.firstSeen ?? "￿") ||
+            a.primaryService.localeCompare(b.primaryService),
+        );
+      return {
+        runbookIndex,
+        list: drafts.map((draft, index) => ({ id: `INC-${String(index + 1).padStart(3, "0")}`, ...draft })),
+      };
+    },
+    (result) => plural(result.list.reduce((sum, incident) => sum + incident.runbookMatches.length, 0), "runbook match", "runbook matches"),
+  );
 
-  let start: number | null = null;
-  let end: number | null = null;
-  let withoutTimestamp = 0;
-  let assumedZone = 0;
-  for (const event of events) {
-    if (event.epochMs === null) {
-      withoutTimestamp += 1;
-      continue;
+  return runStage("report", () => buildReport(), () => "Validated against report schema " + REPORT_SCHEMA_VERSION);
+
+  function buildReport(): IncidentReport {
+    const runbookIndex = incidents.runbookIndex;
+
+    let start: number | null = null;
+    let end: number | null = null;
+    let withoutTimestamp = 0;
+    let assumedZone = 0;
+    for (const event of events) {
+      if (event.epochMs === null) {
+        withoutTimestamp += 1;
+        continue;
+      }
+      if (event.timestampAssumption === "assumed-utc" || event.timestampAssumption === "assumed-year-utc") {
+        assumedZone += 1;
+      }
+      start = start === null ? event.epochMs : Math.min(start, event.epochMs);
+      end = end === null ? event.epochMs : Math.max(end, event.epochMs);
     }
-    if (event.timestampAssumption === "assumed-utc" || event.timestampAssumption === "assumed-year-utc") {
-      assumedZone += 1;
+
+    const sectionsPerRunbook = new Map<string, number>();
+    for (const section of runbookIndex.sections) {
+      sectionsPerRunbook.set(section.runbook, (sectionsPerRunbook.get(section.runbook) ?? 0) + 1);
     }
-    start = start === null ? event.epochMs : Math.min(start, event.epochMs);
-    end = end === null ? event.epochMs : Math.max(end, event.epochMs);
-  }
 
-  const sectionsPerRunbook = new Map<string, number>();
-  for (const section of runbookIndex.sections) {
-    sectionsPerRunbook.set(section.runbook, (sectionsPerRunbook.get(section.runbook) ?? 0) + 1);
+    return IncidentReportSchema.parse({
+      schemaVersion: REPORT_SCHEMA_VERSION,
+      generatedAt: now.toISOString(),
+      analysisMethod: "deterministic",
+      settings: {
+        correlationWindowSeconds: windowMs / 1000,
+        maxEvidenceSamplesPerIncident: evidenceCap,
+        repeatThreshold: REPEAT_THRESHOLD,
+      },
+      inputs: {
+        logs: perFile.map(({ log, events: fileEvents }) => ({
+          name: log.name,
+          contentHash: log.contentHash ?? null,
+          hashAlgorithm: hashAlgorithmFor(log.contentHash),
+          events: fileEvents.length,
+          formats: [...new Set(fileEvents.map((event) => event.format))].sort(),
+        })),
+        runbooks: input.runbooks.map((runbook) => ({
+          name: runbook.name,
+          contentHash: runbook.contentHash ?? null,
+          hashAlgorithm: hashAlgorithmFor(runbook.contentHash),
+          sections: sectionsPerRunbook.get(runbook.name) ?? 0,
+        })),
+      },
+      summary: {
+        totalEvents: events.length,
+        anomalousEvents: detection.anomalousEvents.length,
+        anomalySignals: detection.signalCount,
+        incidents: incidents.list.length,
+        servicesAffected: new Set(detection.anomalousEvents.map((item) => item.event.service)).size,
+        eventsWithoutTimestamp: withoutTimestamp,
+        eventsWithAssumedTimezone: assumedZone,
+        timeRange: start !== null && end !== null ? { start: toIso(start), end: toIso(end) } : null,
+      },
+      incidents: incidents.list,
+    });
   }
-
-  return IncidentReportSchema.parse({
-    schemaVersion: REPORT_SCHEMA_VERSION,
-    generatedAt: now.toISOString(),
-    analysisMethod: "deterministic",
-    settings: {
-      correlationWindowSeconds: windowMs / 1000,
-      maxEvidenceSamplesPerIncident: evidenceCap,
-      repeatThreshold: REPEAT_THRESHOLD,
-    },
-    inputs: {
-      logs: perFile.map(({ log, events: fileEvents }) => ({
-        name: log.name,
-        contentHash: log.contentHash ?? null,
-        hashAlgorithm: hashAlgorithmFor(log.contentHash),
-        events: fileEvents.length,
-        formats: [...new Set(fileEvents.map((event) => event.format))].sort(),
-      })),
-      runbooks: input.runbooks.map((runbook) => ({
-        name: runbook.name,
-        contentHash: runbook.contentHash ?? null,
-        hashAlgorithm: hashAlgorithmFor(runbook.contentHash),
-        sections: sectionsPerRunbook.get(runbook.name) ?? 0,
-      })),
-    },
-    summary: {
-      totalEvents: events.length,
-      anomalousEvents: detection.anomalousEvents.length,
-      anomalySignals: detection.signalCount,
-      incidents: incidents.length,
-      servicesAffected: new Set(detection.anomalousEvents.map((item) => item.event.service)).size,
-      eventsWithoutTimestamp: withoutTimestamp,
-      eventsWithAssumedTimezone: assumedZone,
-      timeRange: start !== null && end !== null ? { start: toIso(start), end: toIso(end) } : null,
-    },
-    incidents,
-  });
 }

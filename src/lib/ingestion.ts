@@ -7,9 +7,18 @@ import {
 } from "./schemas/intake";
 import type { ArtifactKind, IngestedArtifact } from "../types/incident";
 
+export interface RejectedFile {
+  name: string;
+  sizeBytes: number;
+  /** Why the file was not staged, without the file name. */
+  reason: string;
+}
+
 export interface IngestionBatchResult {
   added: IngestedArtifact[];
+  /** `<name>: <reason>` strings, one per rejected file. */
   errors: string[];
+  rejected: RejectedFile[];
 }
 
 export type TextReadResult =
@@ -170,6 +179,12 @@ export async function ingestFiles(
   let stagedBytes = existingArtifacts.reduce((sum, item) => sum + item.sizeBytes, 0);
   const added: IngestedArtifact[] = [];
   const errors: string[] = [];
+  const rejected: RejectedFile[] = [];
+  /** Records a rejection both as a structured entry and as a display string. */
+  const reject = (name: string, sizeBytes: number, reason: string, display = `${name}: ${reason}`) => {
+    rejected.push({ name, sizeBytes, reason });
+    errors.push(display);
+  };
 
   const seenNames = new Set(
     existingArtifacts.map((item) => item.name.trim().toLowerCase()),
@@ -183,7 +198,7 @@ export async function ingestFiles(
 
   for (const file of candidateFiles) {
     if (!(file instanceof File)) {
-      errors.push("Invalid input: expected a File object.");
+      reject("(invalid input)", 0, "Invalid input: expected a File object.", "Invalid input: expected a File object.");
       continue;
     }
 
@@ -196,43 +211,35 @@ export async function ingestFiles(
     if (!parsed.success) {
       const message = parsed.error.issues[0]?.message ?? "Invalid file.";
       const displayName = file.name.trim() || "(unnamed file)";
-      errors.push(`${displayName}: ${message}`);
+      reject(displayName, file.size, message);
       continue;
     }
 
     if (stagedCount >= limits.maxFiles) {
-      errors.push(
-        `${parsed.data.name}: File limit reached — at most ${limits.maxFiles} files can be staged in ${limits.label}.`,
-      );
+      reject(parsed.data.name, parsed.data.sizeBytes, `File limit reached — at most ${limits.maxFiles} files can be staged in ${limits.label}.`);
       continue;
     }
     if (stagedBytes + parsed.data.sizeBytes > limits.maxTotalBytes) {
-      errors.push(
-        `${parsed.data.name}: Adding this file would exceed the ${limits.maxTotalLabel} total for ${limits.label}.`,
-      );
+      reject(parsed.data.name, parsed.data.sizeBytes, `Adding this file would exceed the ${limits.maxTotalLabel} total for ${limits.label}.`);
       continue;
     }
 
     const normalizedName = parsed.data.name.toLowerCase();
     if (seenNames.has(normalizedName)) {
-      errors.push(
-        `${parsed.data.name}: Duplicate file skipped — a file with this name is already uploaded.`,
-      );
+      reject(parsed.data.name, parsed.data.sizeBytes, `Duplicate file skipped — a file with this name is already uploaded.`);
       continue;
     }
 
     const textResult = await readAndValidateTextFile(file);
     if (!textResult.ok) {
-      errors.push(`${parsed.data.name}: ${textResult.error}`);
+      reject(parsed.data.name, parsed.data.sizeBytes, `${textResult.error}`);
       continue;
     }
 
     const contentKey = `${parsed.data.sizeBytes}:${textResult.contentHash}`;
     const existingDuplicateName = seenHashes.get(contentKey);
     if (existingDuplicateName) {
-      errors.push(
-        `${parsed.data.name}: Duplicate content skipped — matches "${existingDuplicateName}".`,
-      );
+      reject(parsed.data.name, parsed.data.sizeBytes, `Duplicate content skipped — matches "${existingDuplicateName}".`);
       continue;
     }
 
@@ -254,7 +261,7 @@ export async function ingestFiles(
 
     const validated = IngestedArtifactSchema.safeParse(artifactCandidate);
     if (!validated.success) {
-      errors.push(`${parsed.data.name}: Failed ingested artifact validation.`);
+      reject(parsed.data.name, parsed.data.sizeBytes, `Failed ingested artifact validation.`);
       continue;
     }
 
@@ -265,6 +272,6 @@ export async function ingestFiles(
     added.push(validated.data);
   }
 
-  return { added, errors };
+  return { added, errors, rejected };
 }
 
