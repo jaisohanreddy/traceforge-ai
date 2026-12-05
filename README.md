@@ -128,6 +128,22 @@ gcloud auth login
 GCP_PROJECT_ID=your-project ./scripts/deploy-cloud-run.sh
 ```
 
+**Prerequisites**
+
+- **Tools:** the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install), signed in with `gcloud auth login`.
+- **Project:** a Google Cloud project with billing enabled.
+- **Permissions:**
+  - The simplest option is the Owner role on the project.
+  - Otherwise, use roles that can enable services, deploy Cloud Run services, run Cloud Build and write to Artifact Registry.
+- **Public access:** `--allow-unauthenticated` makes the app public. An organisation policy that restricts public access will block it.
+
+**What the script does**
+
+1. Checks the CLI, the active account and access to the project.
+2. Enables the Cloud Run, Cloud Build and Artifact Registry APIs.
+3. Deploys from source. Cloud Build builds this Dockerfile, and the image is stored in Artifact Registry.
+4. Checks every route, a demo file and the CSP header against the live URL.
+
 ### Environment variables
 
 The application needs **no** secrets or configuration. See
