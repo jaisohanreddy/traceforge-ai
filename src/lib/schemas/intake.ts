@@ -131,5 +131,5 @@ export const IngestedArtifactSchema = z.object({
   characterCount: z.number().int().positive(),
   contentHash: z.string().min(1),
   status: ArtifactUploadStatusSchema,
-  uploadedAt: z.string().datetime(),
+  uploadedAt: z.iso.datetime(),
 });

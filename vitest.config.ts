@@ -8,5 +8,13 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.{ts,tsx}"],
     environment: "node",
+    // Component tests opt into jsdom with a `@vitest-environment jsdom` comment.
+    setupFiles: ["tests/components/setup.tsx"],
+    coverage: {
+      provider: "v8",
+      include: ["src/**/*.{ts,tsx}"],
+      exclude: ["src/**/*.d.ts", "src/app/**/layout.tsx"],
+      reporter: ["text-summary", "text"],
+    },
   },
 });

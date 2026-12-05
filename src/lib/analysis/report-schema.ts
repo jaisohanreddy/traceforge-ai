@@ -13,7 +13,7 @@ export const TimestampAssumptionSchema = z.enum(["none", "assumed-utc", "assumed
 export const LogFormatSchema = z.enum(["cloud-logging", "json", "syslog", "web-access", "text"]);
 export const ActionKindSchema = z.enum(["investigation", "remediation", "rollback", "general"]);
 
-const IsoDateTime = z.string().datetime();
+const IsoDateTime = z.iso.datetime();
 
 export const InputFileSchema = z.object({
   name: z.string().min(1),
