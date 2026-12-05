@@ -69,13 +69,13 @@ export function IncidentOverviewPanel() {
             <Card className="p-4">
               <p className="text-xs text-[var(--text-muted)]">Events parsed</p>
               <p className="mt-2 text-2xl font-semibold">
-                {analysisReport.totalEvents}
+                {analysisReport.summary.totalEvents}
               </p>
             </Card>
             <Card className="p-4">
-              <p className="text-xs text-[var(--text-muted)]">Anomaly signals</p>
+              <p className="text-xs text-[var(--text-muted)]">Anomalous events</p>
               <p className="mt-2 text-2xl font-semibold">
-                {analysisReport.totalAnomalies}
+                {analysisReport.summary.anomalousEvents}
               </p>
             </Card>
             <Card className="p-4">
@@ -119,7 +119,7 @@ export function IncidentOverviewPanel() {
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div>
                     <p className="text-xs text-[var(--text-muted)]">
-                      Service: {incident.service}
+                      Services: {incident.services.map((item) => item.service).join(", ")}
                     </p>
                     <h3 className="mt-1 text-base font-semibold text-[var(--text-primary)]">
                       {incident.title}
@@ -133,7 +133,7 @@ export function IncidentOverviewPanel() {
                     Probable Cause
                   </p>
                   <p className="mt-2 text-sm leading-relaxed text-[var(--text-secondary)]">
-                    {incident.probableCause}
+                    {incident.hypothesis}
                   </p>
                 </div>
 
@@ -142,7 +142,8 @@ export function IncidentOverviewPanel() {
                     Investigation Summary
                   </p>
                   <p className="mt-2 text-sm text-[var(--text-secondary)]">
-                    {incident.summary}
+                    {incident.anomalousEventCount} anomalous event(s) raised {incident.signalCount} signal(s).{" "}
+                    {incident.severityReasons.join("; ")}
                   </p>
                   <p className="mt-2 text-xs text-[var(--text-muted)]">
                     Evidence strength: {incident.evidenceStrength}
@@ -164,7 +165,7 @@ export function IncidentOverviewPanel() {
                             {evidence.sourceFile}
                           </span>
                           <span className="text-[var(--text-muted)]">
-                            Line {evidence.lineNumber} · {evidence.anomalyType}
+                            Line {evidence.lineNumber} · {evidence.signals.join(", ")}
                           </span>
                         </div>
                         <p className="mt-2 break-words font-mono text-xs leading-relaxed text-[var(--text-secondary)]">
@@ -209,13 +210,13 @@ export function IncidentOverviewPanel() {
                   <p className="text-xs font-semibold uppercase tracking-wide text-[var(--text-muted)]">
                     Remediation Checklist
                   </p>
-                  {incident.remediation.length === 0 ? (
+                  {incident.actions.remediation.length === 0 ? (
                     <p className="mt-2 text-sm text-[var(--text-muted)]">
                       No actionable steps extracted. Consult the matched runbook manually.
                     </p>
                   ) : (
                     <ol className="mt-3 space-y-2">
-                      {incident.remediation.map((step, index) => (
+                      {incident.actions.remediation.map((step, index: number) => (
                         <li
                           key={`${step.sourceFile}-${step.lineNumber}-${index}`}
                           className="flex gap-3 rounded-lg bg-[var(--bg-sidebar)] p-3"
@@ -225,7 +226,7 @@ export function IncidentOverviewPanel() {
                           </span>
                           <div>
                             <p className="text-sm text-[var(--text-primary)]">
-                              {step.step}
+                              {step.text}
                             </p>
                             <p className="mt-1 text-xs text-[var(--text-muted)]">
                               Source: {step.sourceFile}, line {step.lineNumber}

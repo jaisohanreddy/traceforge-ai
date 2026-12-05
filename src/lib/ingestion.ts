@@ -1,3 +1,4 @@
+import { stripAnsi } from "./ansi";
 import { getFileExtension } from "./format";
 import {
   createFileCandidateSchema,
@@ -111,7 +112,9 @@ export async function readAndValidateTextFile(
 
   let decoded: string;
   try {
-    decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+    // ANSI colour codes from container/CI output are stripped before the
+    // control-character check so that coloured logs are not rejected.
+    decoded = stripAnsi(new TextDecoder("utf-8", { fatal: true }).decode(bytes));
   } catch {
     return {
       ok: false,

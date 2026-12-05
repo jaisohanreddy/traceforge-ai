@@ -18,9 +18,9 @@ import {
 } from "@/lib/ingestion";
 import { analyzeWorkspace as runIncidentAnalysis } from "@/lib/analysis/incident-engine";
 import type { IncidentReport } from "@/lib/analysis/incident-engine";
+import type { Incident } from "@/lib/analysis/report-schema";
 import type {
   ArtifactKind,
-  IncidentCard,
   IngestedArtifact,
   PreparedIngestionPayload,
 } from "@/types/incident";
@@ -28,7 +28,7 @@ import type {
 interface WorkspaceContextValue {
   logFiles: IngestedArtifact[];
   runbooks: IngestedArtifact[];
-  incidents: IncidentCard[];
+  incidents: Incident[];
   analysisReport: IncidentReport | null;
   addArtifacts: (
     kind: ArtifactKind,
@@ -74,7 +74,6 @@ function mergeUniqueArtifacts(
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [logFiles, setLogFiles] = useState<IngestedArtifact[]>([]);
   const [runbooks, setRunbooks] = useState<IngestedArtifact[]>([]);
-  const [incidents, setIncidents] = useState<IncidentCard[]>([]);
   const [analysisReport, setAnalysisReport] =
     useState<IncidentReport | null>(null);
 
@@ -114,7 +113,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           });
         }
 
-        setIncidents([]);
         setAnalysisReport(null);
       }
 
@@ -138,7 +136,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       });
     }
 
-    setIncidents([]);
     setAnalysisReport(null);
   }, []);
 
@@ -151,7 +148,6 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setRunbooks([]);
     }
 
-    setIncidents([]);
     setAnalysisReport(null);
   }, []);
 
@@ -167,30 +163,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       logs: logFilesRef.current.map((file) => ({
         name: file.name,
         content: file.content,
+        contentHash: file.contentHash,
       })),
       runbooks: runbooksRef.current.map((file) => ({
         name: file.name,
         content: file.content,
+        contentHash: file.contentHash,
       })),
     });
 
     setAnalysisReport(report);
 
-    setIncidents(
-      report.incidents.map((incident) => ({
-        id: incident.id,
-        title: incident.title,
-        severity: incident.severity,
-        service: incident.service,
-        summary: incident.summary,
-        matchedRunbook: incident.runbookMatches[0]?.filename,
-        status: "open" as const,
-        createdAt: report.generatedAt,
-      })),
-    );
-
     return report;
   }, []);
+
+  const incidents = useMemo(() => analysisReport?.incidents ?? [], [analysisReport]);
 
   const value = useMemo<WorkspaceContextValue>(
     () => ({

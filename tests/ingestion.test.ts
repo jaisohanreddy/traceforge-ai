@@ -1,4 +1,4 @@
-import test from "node:test";
+import { test } from "vitest";
 import assert from "node:assert/strict";
 import {
   ingestFiles,
@@ -174,4 +174,23 @@ test("prevents duplicate files by name or content and allows re-upload after rem
   assert.equal(reupload.errors.length, 0);
   assert.equal(reupload.added.length, 1);
   assert.equal(reupload.added[0]?.name, "service.log");
+});
+
+test("C13: accepts logs containing ANSI colour codes and stores them stripped", async () => {
+  const coloured = makeFile(
+    "\u001b[31m2026-12-05T10:00:00Z ERROR\u001b[0m service=api boom\n\u001b[32mINFO ok\u001b[0m\n",
+    "container.log",
+  );
+  const result = await ingestFiles("system-log", [coloured], []);
+
+  assert.equal(result.errors.length, 0);
+  assert.equal(result.added[0]?.content, "2026-12-05T10:00:00Z ERROR service=api boom\nINFO ok\n");
+});
+
+test("still rejects other control characters after ANSI stripping", async () => {
+  const withBell = makeFile("ERROR boom \u0007 bell\n", "bell.log");
+  const result = await ingestFiles("system-log", [withBell], []);
+
+  assert.equal(result.added.length, 0);
+  assert.match(result.errors[0]!, /control characters/);
 });

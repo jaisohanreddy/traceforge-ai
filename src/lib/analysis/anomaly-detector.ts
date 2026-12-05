@@ -1,95 +1,113 @@
+import { severityRank, type LogSeverity, type ParsedEvent } from "./parser";
+import { toMessageTemplate } from "./text";
 
-import type { ParsedEvent } from "./parser";
-
-export type AnomalyType =
-  | "critical-error"
-  | "error"
+export type AnomalySignal =
+  | "critical-severity"
+  | "error-severity"
   | "timeout"
-  | "repeated-failure";
+  | "repeated-pattern";
 
-export interface DetectedAnomaly {
-  id: string;
-  type: AnomalyType;
-  description: string;
+export interface AnomalousEvent {
   event: ParsedEvent;
-  occurrenceCount: number;
+  /** Distinct signals raised by this event (one event may raise several). */
+  signals: AnomalySignal[];
+  /** Key of the failure pattern (service + message template) this event belongs to. */
+  patternKey: string;
 }
 
+export interface FailurePattern {
+  key: string;
+  service: string;
+  template: string;
+  /** Number of warn-or-worse events sharing this template in this service. */
+  occurrences: number;
+  maxSeverity: LogSeverity;
+}
+
+export interface AnomalyDetectionResult {
+  anomalousEvents: AnomalousEvent[];
+  /** Sum of all signals across anomalous events (>= anomalousEvents.length). */
+  signalCount: number;
+  patterns: Map<string, FailurePattern>;
+}
+
+/** Minimum identical-template occurrences before a pattern counts as repeated. */
+export const REPEAT_THRESHOLD = 3;
+
+/**
+ * Matches timeout and connection-failure phrasing, but not configuration such
+ * as `timeout=30s` or `timeout: 5000`.
+ */
 const TIMEOUT_PATTERN =
-  /\b(timeout|timed out|deadline exceeded|connection refused|connection reset)\b/i;
+  /\b(?:timed[\s-]out|time[\s-]?outs?(?!\s*[=:])|deadline exceeded|connection (?:refused|reset)|etimedout|econnrefused|econnreset|gateway timeout)\b/i;
 
-function normalizeMessage(message: string): string {
-  return message
-    .toLowerCase()
-    .replace(/\b\d{4}-\d{2}-\d{2}[t ][\d:.z+-]+\b/g, "")
-    .replace(/\b\d+\b/g, "<number>")
-    .replace(/\s+/g, " ")
-    .trim();
+export function isTimeoutMessage(message: string): boolean {
+  return TIMEOUT_PATTERN.test(message);
 }
 
-export function detectAnomalies(
-  events: ParsedEvent[],
-): DetectedAnomaly[] {
-  const anomalies: DetectedAnomaly[] = [];
+/** Informational and debug lines never raise anomalies. */
+function isCandidate(event: ParsedEvent): boolean {
+  return severityRank(event.severity) >= severityRank("warn") ||
+    (event.severity === "unknown" && isTimeoutMessage(event.message));
+}
+
+export function patternKeyFor(service: string, template: string): string {
+  return `${service}\u0000${template}`;
+}
+
+/**
+ * Detects anomalous events. Linear in the number of events.
+ *
+ * Signals:
+ * - `critical-severity` / `error-severity`: the event's own level.
+ * - `timeout`: timeout or connection failure wording (warn+ or unlevelled lines).
+ * - `repeated-pattern`: the event's message template (IDs, IPs and numbers
+ *   normalised) occurs at least {@link REPEAT_THRESHOLD} times at warn or
+ *   worse in the same service. Every member of the pattern carries the signal.
+ */
+export function detectAnomalies(events: readonly ParsedEvent[]): AnomalyDetectionResult {
+  const candidates: { event: ParsedEvent; key: string }[] = [];
+  const patterns = new Map<string, FailurePattern>();
 
   for (const event of events) {
-    if (event.severity === "critical") {
-      anomalies.push({
-        id: `critical-${event.id}`,
-        type: "critical-error",
-        description: "Critical severity event detected.",
-        event,
-        occurrenceCount: 1,
-      });
-    } else if (event.severity === "error") {
-      anomalies.push({
-        id: `error-${event.id}`,
-        type: "error",
-        description: "Error event detected.",
-        event,
-        occurrenceCount: 1,
-      });
-    }
+    if (!isCandidate(event)) continue;
+    const template = toMessageTemplate(event.message);
+    const key = patternKeyFor(event.service, template);
+    candidates.push({ event, key });
 
-    if (TIMEOUT_PATTERN.test(event.message)) {
-      anomalies.push({
-        id: `timeout-${event.id}`,
-        type: "timeout",
-        description: "Timeout or connection failure detected.",
-        event,
-        occurrenceCount: 1,
+    const existing = patterns.get(key);
+    if (existing) {
+      existing.occurrences += 1;
+      if (severityRank(event.severity) > severityRank(existing.maxSeverity)) {
+        existing.maxSeverity = event.severity;
+      }
+    } else {
+      patterns.set(key, {
+        key,
+        service: event.service,
+        template,
+        occurrences: 1,
+        maxSeverity: event.severity,
       });
     }
   }
 
-  const repeatedGroups = new Map<string, ParsedEvent[]>();
+  const anomalousEvents: AnomalousEvent[] = [];
+  let signalCount = 0;
 
-  for (const event of events) {
-    if (!["critical", "error", "warn"].includes(event.severity)) {
-      continue;
+  for (const { event, key } of candidates) {
+    const signals: AnomalySignal[] = [];
+    if (event.severity === "critical") signals.push("critical-severity");
+    else if (event.severity === "error") signals.push("error-severity");
+    if (isTimeoutMessage(event.message)) signals.push("timeout");
+    if ((patterns.get(key)?.occurrences ?? 0) >= REPEAT_THRESHOLD) {
+      signals.push("repeated-pattern");
     }
+    if (signals.length === 0) continue;
 
-    const key = `${event.service}:${normalizeMessage(event.message)}`;
-    const group = repeatedGroups.get(key) ?? [];
-
-    group.push(event);
-    repeatedGroups.set(key, group);
+    anomalousEvents.push({ event, signals, patternKey: key });
+    signalCount += signals.length;
   }
 
-  for (const group of repeatedGroups.values()) {
-    if (group.length < 3) continue;
-
-    const first = group[0];
-    if (!first) continue;
-
-    anomalies.push({
-      id: `repeated-${first.id}`,
-      type: "repeated-failure",
-      description: `${group.length} matching failures detected for ${first.service}.`,
-      event: first,
-      occurrenceCount: group.length,
-    });
-  }
-
-  return anomalies;
+  return { anomalousEvents, signalCount, patterns };
 }
